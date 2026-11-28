@@ -329,7 +329,7 @@ def llm_health(
         settings.LLM_PROVIDER_ORDER = name
         settings.LLM_ALLOW_PAID_FALLBACK = False
         try:
-            text = llm_client.complete("Reply with exactly: OK", "ping", max_tokens=20)
+            text = llm_client.complete("Reply with exactly: OK", "ping", max_tokens=300)
             results[name] = {"ok": True, "reply": text.strip()[:40]}
         except Exception as exc:  # noqa: BLE001
             results[name] = {"ok": False, "error": str(exc)[:300]}
