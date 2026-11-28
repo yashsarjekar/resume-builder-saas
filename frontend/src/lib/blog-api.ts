@@ -12,22 +12,54 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
 // ── Shared fetch helper ────────────────────────────────────────────────────
 
-async function apiFetch<T>(path: string, revalidate = 3600, timeoutMs = 8000): Promise<T | null> {
+/**
+ * Thrown when the API could not be reached / returned an error (not a 404).
+ * Pages let it propagate so Next.js keeps serving the last good ISR copy
+ * instead of rendering and CACHING a 404 — which is what de-indexed most
+ * blog posts when the backend rate-limited the frontend's server fetches.
+ */
+export class BlogApiError extends Error {}
+
+async function fetchOnce(path: string, revalidate: number, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const res = await fetch(`${API_URL}${path}`, {
+    return await fetch(`${API_URL}${path}`, {
       next: { revalidate },
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
     });
+  } finally {
     clearTimeout(timer);
-    if (!res.ok) return null;
-    return (await res.json()) as T;
-  } catch {
-    // API unavailable, timed out, or network error — return null gracefully
-    return null;
   }
+}
+
+/**
+ * Fetch JSON from the blog API with retries.
+ * Returns null only for a genuine 404. Any other failure returns null when
+ * `strict` is false, or throws BlogApiError when `strict` is true.
+ */
+async function apiFetch<T>(
+  path: string,
+  revalidate = 3600,
+  timeoutMs = 10000,
+  strict = false,
+): Promise<T | null> {
+  let lastError = 'unknown error';
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetchOnce(path, revalidate, timeoutMs);
+      if (res.status === 404) return null;
+      if (res.ok) return (await res.json()) as T;
+      lastError = `HTTP ${res.status}`;
+      if (res.status !== 429 && res.status < 500) break; // other 4xx: don't retry
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+    await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
+  }
+  if (strict) throw new BlogApiError(`Blog API ${path} failed: ${lastError}`);
+  return null;
 }
 
 // ── Types (matches existing BlogPost interface in blog.ts) ─────────────────
@@ -100,7 +132,7 @@ function toPost(raw: ApiPost): BlogPost {
  * Used for JSON-LD schema on the blog index page.
  */
 export async function fetchAllPosts(): Promise<BlogPost[]> {
-  const data = await apiFetch<ApiListResponse>('/api/blog?per_page=50');
+  const data = await apiFetch<ApiListResponse>('/api/blog?per_page=50', 3600, 10000, true);
   return data?.posts.map(toPost) ?? [];
 }
 
@@ -118,6 +150,9 @@ export async function fetchFeaturedPosts(): Promise<BlogPost[]> {
 export async function fetchPostsByCategory(category: string): Promise<BlogPost[]> {
   const data = await apiFetch<ApiListResponse>(
     `/api/blog?category=${encodeURIComponent(category)}&per_page=50`,
+    3600,
+    10000,
+    true,
   );
   return data?.posts.map(toPost) ?? [];
 }
@@ -127,7 +162,9 @@ export async function fetchPostsByCategory(category: string): Promise<BlogPost[]
  * Returns null if not found (triggers Next.js notFound()).
  */
 export async function fetchBlogPost(slug: string): Promise<BlogPost | null> {
-  const raw = await apiFetch<ApiPost>(`/api/blog/${encodeURIComponent(slug)}`);
+  // strict: a network/429/5xx error throws (keeps the cached page) instead
+  // of returning null, which the page would turn into a cached 404
+  const raw = await apiFetch<ApiPost>(`/api/blog/${encodeURIComponent(slug)}`, 3600, 10000, true);
   return raw ? toPost(raw) : null;
 }
 
@@ -166,6 +203,9 @@ export async function fetchPostsPage(
 ): Promise<{ posts: BlogPost[]; total: number; totalPages: number }> {
   const data = await apiFetch<ApiListResponse>(
     `/api/blog?page=${page}&per_page=${ARCHIVE_PAGE_SIZE}`,
+    3600,
+    10000,
+    true,
   );
   return {
     posts: data?.posts.map(toPost) ?? [],
