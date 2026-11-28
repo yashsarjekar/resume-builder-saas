@@ -354,6 +354,12 @@ class LowQualityPostError(ValueError):
 
 MIN_WORDS = 900
 
+# Background job: wait out free-tier per-minute limits instead of falling
+# back to the paid provider (Groq free tier: ~8k tokens/minute).
+RATE_LIMIT_WAIT_SECONDS = 150
+
+_UNICODE_DASHES = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"), "-")
+
 # Programmatic fallback: role x topic patterns (used only if LLM keyword
 # generation fails). Keeps the pipeline alive even with no LLM available.
 FALLBACK_ROLES = [
@@ -390,7 +396,7 @@ def _add_keywords(db: Session, rows: list[tuple[str, str, int]]) -> int:
     kws, slugs = _existing_topics(db)
     inserted = 0
     for keyword, category, intent in rows:
-        k = (keyword or "").strip()
+        k = " ".join((keyword or "").translate(_UNICODE_DASHES).split())
         if len(k) < 8 or len(k) > 120:
             continue
         if k.lower() in kws or _slugify(k) in slugs:
@@ -432,7 +438,10 @@ def _generate_keywords_with_llm(db: Session, count: int = 30) -> int:
         + '\n\nFormat: [{"keyword": "...", "category": "resume-tips|interview-prep|career-advice", '
         '"buyer_intent": 1-10}]'
     )
-    raw = llm_client.complete(system, user, max_tokens=4000, temperature=0.9)
+    raw = llm_client.complete(
+        system, user, max_tokens=4000, temperature=0.9,
+        max_rate_limit_wait=RATE_LIMIT_WAIT_SECONDS,
+    )
     m = re.search(r"\[.*\]", raw, re.DOTALL)
     if not m:
         raise LLMError(f"keyword generation returned no JSON array: {raw[:200]}")
@@ -580,6 +589,7 @@ class BlogGeneratorService:
             user=user_prompt,
             max_tokens=self.max_tokens,
             task="long",
+            max_rate_limit_wait=RATE_LIMIT_WAIT_SECONDS,
         ).strip()
         logger.info(f"LLM blog generation for '{keyword}' took {time.time() - t0:.1f}s")
 
@@ -631,6 +641,8 @@ class BlogGeneratorService:
 
         data = self._call_claude(kw.keyword, category, lsi)
 
+        if data.get("title"):
+            data["title"] = data["title"].translate(_UNICODE_DASHES)
         base_slug = _slugify(data.get("slug") or _slugify(data["title"]))
         slug      = base_slug
 

@@ -128,6 +128,51 @@ def test_llm_paid_fallback_only_when_enabled(client_factory):
     assert c2.available_providers()[-1] == "anthropic"
 
 
+def _rate_limited():
+    return httpx.Response(429, json={"error": {"message": "Rate limit reached ... Please try again in 26.8s."}})
+
+
+def test_llm_background_job_waits_out_rate_limit(client_factory, monkeypatch):
+    sleeps, calls = [], []
+
+    def handler(req):
+        calls.append(req.url.host)
+        return _rate_limited() if len(calls) == 1 else _ok("after wait")
+
+    c = client_factory(handler, GEMINI_API_KEY="", OPENROUTER_API_KEY="")
+    monkeypatch.setattr("app.services.llm_client.time.sleep", lambda s: sleeps.append(s))
+    assert c.complete("s", "u", max_rate_limit_wait=150) == "after wait"
+    assert calls == ["api.groq.com", "api.groq.com"]
+    assert sleeps and 26 < sleeps[0] < 30
+
+
+def test_llm_user_request_does_not_wait_on_rate_limit(client_factory, monkeypatch):
+    sleeps = []
+    hosts = []
+
+    def handler(req):
+        hosts.append(req.url.host)
+        return _rate_limited() if "groq" in req.url.host else _ok("openrouter")
+
+    c = client_factory(handler, GEMINI_API_KEY="")
+    monkeypatch.setattr("app.services.llm_client.time.sleep", lambda s: sleeps.append(s))
+    assert c.complete("s", "u") == "openrouter"          # default: no long wait
+    assert all(s < 10 for s in sleeps)
+
+
+def test_llm_wait_capped(client_factory, monkeypatch):
+    monkeypatch.setattr("app.services.llm_client.time.sleep", lambda s: None)
+    c = client_factory(lambda r: _rate_limited(), GEMINI_API_KEY="", OPENROUTER_API_KEY="")
+    with pytest.raises(LLMError):
+        c.complete("s", "u", max_rate_limit_wait=60)   # 2 waits of ~28s max, then gives up
+
+
+def test_keyword_unicode_dashes_normalised(db_session):
+    n = bg._add_keywords(db_session, [("entry\u2011level data scientist  interview tips", "interview-prep", 7)])
+    assert n == 1
+    assert db_session.query(BlogKeyword).one().keyword == "entry-level data scientist interview tips"
+
+
 # ── Blog generator ─────────────────────────────────────────────────────────
 
 def _article(title, slug, words=1200):
@@ -148,7 +193,7 @@ def no_pings():
 
 def _fake_llm(responses_by_keyword=None, keyword_json=None):
     """Return a fake llm_client.complete that writes articles per keyword."""
-    def complete(system, user, max_tokens=4096, task="general", temperature=0.7):
+    def complete(system, user, max_tokens=4096, task="general", temperature=0.7, max_rate_limit_wait=0):
         if task == "long":
             kw = user.split('targeting the keyword: "', 1)[1].split('"', 1)[0]
             if responses_by_keyword and kw in responses_by_keyword:
