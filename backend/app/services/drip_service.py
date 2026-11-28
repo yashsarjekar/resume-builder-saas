@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 # (day_offset, drip_step, discount_percent or None)
 DRIP_SCHEDULE = [
-    (2, 1, None),
+    (1, 1, None),   # day 1: activation nudge (get an ATS score), no discount
     (4, 2, 20),
     (6, 3, 30),
     (8, 4, 50),
@@ -21,7 +21,7 @@ DRIP_SCHEDULE = [
 ]
 
 DRIP_EMAIL_SUBJECTS = {
-    1: "Are you still working on your resume?",
+    1: "Will your resume pass the ATS? Check in 60 seconds",
     2: "Your resume and ATS screening",
     3: "Still in the job hunt?",
     4: "One thing most job seekers overlook",
@@ -39,13 +39,12 @@ DRIP_TEMPLATE_NAMES = {
 DRIP_TEXT_TEMPLATES = {
     1: (
         "Hi {{user_name}},\n\n"
-        "I noticed you signed up for Resume Builder a couple of days ago. How's it going so far?\n\n"
-        "One thing I see people miss is the AI optimization feature -- it rewrites your resume bullets "
-        "to match each job description's exact keywords, which makes a real difference when your resume "
-        "goes through ATS screening. There's also unlimited ATS scoring, a cover letter generator, and "
-        "LinkedIn profile tools.\n\n"
-        "If any of that sounds useful, you can see what's included in each plan here:\n{{pricing_url}}\n\n"
-        "Happy to help if you have any questions -- just reply to this email.\n\n"
+        "Thanks for signing up yesterday. Quick question: do you know whether your resume would get past "
+        "the ATS software most companies use to filter applications before a human sees them?\n\n"
+        "You can find out in about 60 seconds -- upload your current resume, paste a job you want, and "
+        "you'll get your match score plus the exact keywords you're missing:\n{{dashboard_url}}\n\n"
+        "It's free. Most people find 5-10 missing keywords on their first check.\n\n"
+        "If you get stuck or the score surprises you, just reply to this email -- I read every one.\n\n"
         "Yash\nResume Builder"
     ),
     2: (
@@ -108,6 +107,7 @@ def process_drip_emails(db: Session) -> dict:
         "errors": 0,
     }
     frontend_url = os.getenv("FRONTEND_URL", "http://localhost:3000")
+    dashboard_url = f"{frontend_url}/dashboard"
 
     free_users = (
         db.query(User)
@@ -172,6 +172,7 @@ def process_drip_emails(db: Session) -> dict:
                     "pricing_url": pricing_url,
                     "expiry_days": "3",
                     "frontend_url": frontend_url,
+                    "dashboard_url": dashboard_url,
                 }
 
                 html_content = email_service._load_template(template_name, template_vars)

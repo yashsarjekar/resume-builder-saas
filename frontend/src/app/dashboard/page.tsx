@@ -8,10 +8,11 @@ import api from '@/lib/api';
 import { Resume } from '@/types/resume';
 import { formatDate, getSubscriptionColor, getATSScoreColor } from '@/lib/utils';
 import UpgradeModal from '@/components/UpgradeModal';
+import ATSQuickStart from '@/components/dashboard/ATSQuickStart';
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { user, isAuthenticated, checkAuth } = useAuthStore();
+  const { user, isAuthenticated, checkAuth, refreshUser } = useAuthStore();
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [loading, setLoading] = useState(true);
   const [authChecked, setAuthChecked] = useState(false);
@@ -20,7 +21,13 @@ export default function DashboardPage() {
   const [showPaymentHistory, setShowPaymentHistory] = useState(false);
   const [resumeStats, setResumeStats] = useState<any>(null);
   const [showStats, setShowStats] = useState(false);
-  const [showUpgradeModal, setShowUpgradeModal] = useState(true);
+  // Was `true` for every free user on every visit — a full-screen upsell
+  // before new users had seen any value. Now shown only to free users who
+  // have actually used their free analyses, at most once every 3 days.
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  // Decided once from the first resume load so the quick-start card (and its
+  // result) stays visible after it creates the user's first resume.
+  const [showQuickStart, setShowQuickStart] = useState<boolean | null>(null);
 
   useEffect(() => {
     const initAuth = async () => {
@@ -37,18 +44,32 @@ export default function DashboardPage() {
     fetchResumes();
   }, [authChecked, isAuthenticated, router]);
 
+  // Upsell only when it's relevant: the user has used up a free limit
+  // (not right after their first score), at most once every 3 days.
+  useEffect(() => {
+    if (!user || user.subscription_type !== 'free') return;
+    const isIntl = user.region === 'INTL';
+    const outOfAts = (user.ats_analysis_count ?? 0) >= (isIntl ? 5 : 2);
+    const outOfResumes = (user.resume_count ?? 0) >= (isIntl ? 5 : 1) && (user.ats_analysis_count ?? 0) >= 1;
+    const dismissedAt = Number(localStorage.getItem('upgradeModalDismissedAt') || 0);
+    const threeDays = 3 * 24 * 60 * 60 * 1000;
+    if (showQuickStart) return; // never cover the first-run result
+    if ((outOfAts || outOfResumes) && Date.now() - dismissedAt > threeDays) setShowUpgradeModal(true);
+  }, [user, showQuickStart]);
+
   const fetchResumes = async () => {
     try {
       const response = await api.get('/api/resume');
-      if (Array.isArray(response.data)) {
-        setResumes(response.data);
-      } else if (response.data && Array.isArray(response.data.resumes)) {
-        setResumes(response.data.resumes);
-      } else {
-        setResumes([]);
-      }
+      const list: Resume[] = Array.isArray(response.data)
+        ? response.data
+        : response.data && Array.isArray(response.data.resumes)
+          ? response.data.resumes
+          : [];
+      setResumes(list);
+      setShowQuickStart((prev) => (prev === null ? list.length === 0 : prev));
     } catch (error: any) {
       setResumes([]);
+      setShowQuickStart((prev) => (prev === null ? true : prev));
       if (error.response?.status === 401) {
         localStorage.removeItem('token');
         router.push('/login');
@@ -159,7 +180,14 @@ export default function DashboardPage() {
       <style>{STYLES}</style>
 
       {user.subscription_type === 'free' && (
-        <UpgradeModal isOpen={showUpgradeModal} onClose={() => setShowUpgradeModal(false)} region={user.region} />
+        <UpgradeModal
+          isOpen={showUpgradeModal}
+          onClose={() => {
+            setShowUpgradeModal(false);
+            localStorage.setItem('upgradeModalDismissedAt', String(Date.now()));
+          }}
+          region={user.region}
+        />
       )}
 
       {/* Ambient background orbs */}
@@ -193,6 +221,15 @@ export default function DashboardPage() {
             )}
           </div>
         </div>
+
+        {showQuickStart && (
+          <ATSQuickStart
+            onDone={() => {
+              fetchResumes();
+              refreshUser();
+            }}
+          />
+        )}
 
         {/* ── Stats row ───────────────────────────────────────────────────── */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">

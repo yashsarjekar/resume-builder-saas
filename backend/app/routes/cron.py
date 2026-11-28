@@ -85,6 +85,7 @@ async def test_drip_email(
         "pricing_url": pricing_url,
         "expiry_days": "3",
         "frontend_url": frontend_url,
+        "dashboard_url": f"{frontend_url}/dashboard",
     }
 
     subject = DRIP_EMAIL_SUBJECTS[request.drip_step]

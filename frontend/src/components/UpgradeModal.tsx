@@ -20,8 +20,8 @@ export default function UpgradeModal({ isOpen, onClose, region }: UpgradeModalPr
       price: isIndia ? formatPrice(PRICES.starter.INR[1], 'INR') : formatPrice(PRICES.starter.USD[1], 'USD'),
       period: ' for 30 days',
       features: [
-        `${isIndia ? '5' : '15'} resumes per month`,
-        `${isIndia ? '10' : '15'} ATS analyses per month`,
+        `${isIndia ? '5' : '15'} resumes`,
+        `${isIndia ? '10' : '15'} ATS analyses`,
         'AI-powered optimization',
         'Multiple templates',
       ],
@@ -129,7 +129,7 @@ export default function UpgradeModal({ isOpen, onClose, region }: UpgradeModalPr
             View All Plans
           </Link>
           <p className="mt-2 text-xs text-gray-400">
-            Save up to 25% with yearly billing
+            One-time payment · no auto-renewal · longer passes save up to 37%
           </p>
         </div>
       </div>
