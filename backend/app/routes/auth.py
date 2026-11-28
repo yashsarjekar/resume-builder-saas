@@ -69,6 +69,17 @@ async def signup(
             "password": "securepass123"
         }
     """
+    # Block reserved test domains (example.com, *.test …) in production: they
+    # can't receive email and were being used by scripts to create junk accounts.
+    from app.config import get_settings
+    from app.utils.auth import is_undeliverable_email
+    if get_settings().is_production() and is_undeliverable_email(user_data.email):
+        logger.warning(f"Signup blocked for reserved test domain: {user_data.email}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please use a real email address",
+        )
+
     # Check if user already exists
     existing_user = db.query(User).filter(User.email == user_data.email).first()
 

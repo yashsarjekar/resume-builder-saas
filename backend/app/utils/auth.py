@@ -196,3 +196,16 @@ def verify_password_reset_token(token: str) -> Optional[str]:
         return None
 
     return payload.get("sub")
+
+
+# Domains reserved by RFC 2606/6761 — they can never receive email. Accounts
+# on them are test/bot signups; emailing them only produces bounces that hurt
+# our sender reputation.
+_RESERVED_EMAIL_DOMAINS = {"example.com", "example.org", "example.net", "localhost"}
+_RESERVED_EMAIL_TLDS = (".test", ".example", ".invalid", ".localhost")
+
+
+def is_undeliverable_email(email: str) -> bool:
+    """True for addresses on reserved/test domains that can never receive mail."""
+    domain = (email or "").rsplit("@", 1)[-1].strip().lower().rstrip(".")
+    return domain in _RESERVED_EMAIL_DOMAINS or domain.endswith(_RESERVED_EMAIL_TLDS)

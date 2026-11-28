@@ -34,19 +34,20 @@ logger = logging.getLogger(__name__)
 class RazorpayService:
     """Service for handling Razorpay payment operations."""
 
-    # Pricing in INR (Indian Rupees) - Affordable for Indian market
+    # One-time JOB-HUNT PASSES in INR (no auto-renewal); key = pass length in months.
+    # Must match frontend/src/lib/pricing.ts.
     PRICING = {
         "starter": {
-            1: 50,       # Monthly
-            3: 799,      # Quarterly (11% discount)
-            6: 1499,     # Half-yearly (16% discount)
-            12: 2799,    # Yearly (22% discount)
+            1: 99,       # 30-day pass
+            3: 249,      # 90-day pass  (16% vs 3x 30-day)
+            6: 449,      # 6-month pass (24%)
+            12: 799,     # 12-month pass (33%)
         },
         "pro": {
-            1: 100,      # Monthly
-            3: 2699,     # Quarterly (10% discount)
-            6: 4999,     # Half-yearly (17% discount)
-            12: 8999,    # Yearly (25% discount)
+            1: 199,      # 30-day pass
+            3: 499,      # 90-day pass  (16%)
+            6: 899,      # 6-month pass (25%)
+            12: 1499,    # 12-month pass (37%)
         }
     }
 

@@ -4,6 +4,8 @@
  * Handles all conversion tracking events with error handling and type safety
  */
 
+import { PRICES } from '@/lib/pricing';
+
 import { GtagConversionParams } from '@/types/gtag';
 
 // Configuration
@@ -87,11 +89,12 @@ export const trackPurchase = (
   plan: 'starter' | 'pro',
   amount: number,
   orderId?: string,
-  email?: string
+  email?: string,
+  currency: 'INR' | 'USD' = 'INR'
 ): void => {
   sendConversion(PURCHASE_LABEL, {
     value: amount,
-    currency: 'INR',
+    currency,
     transaction_id: orderId,
     ...(email && { email_address: email }),
   });
@@ -102,30 +105,35 @@ export const trackPurchase = (
       event_category: 'ecommerce',
       event_label: plan,
       value: amount,
-      currency: 'INR',
+      currency,
       transaction_id: orderId,
     });
   }
 };
 
 /**
- * Track Starter plan purchase (₹299)
- *
- * @param orderId - Razorpay order/payment ID
- * @param email - User's email
+ * Track Starter pass purchase with the amount actually paid.
+ * Defaults to the 30-day INR pass price (lib/pricing.ts) when unknown.
  */
-export const trackStarterPurchase = (orderId?: string, email?: string): void => {
-  trackPurchase('starter', 299, orderId, email);
+export const trackStarterPurchase = (
+  orderId?: string,
+  email?: string,
+  amount: number = PRICES.starter.INR[1],
+  currency: 'INR' | 'USD' = 'INR'
+): void => {
+  trackPurchase('starter', amount, orderId, email, currency);
 };
 
 /**
- * Track Pro plan purchase (₹999)
- *
- * @param orderId - Razorpay order/payment ID
- * @param email - User's email
+ * Track Pro pass purchase with the amount actually paid.
  */
-export const trackProPurchase = (orderId?: string, email?: string): void => {
-  trackPurchase('pro', 999, orderId, email);
+export const trackProPurchase = (
+  orderId?: string,
+  email?: string,
+  amount: number = PRICES.pro.INR[1],
+  currency: 'INR' | 'USD' = 'INR'
+): void => {
+  trackPurchase('pro', amount, orderId, email, currency);
 };
 
 /**

@@ -31,18 +31,22 @@ class DodoService:
     """Service for handling Dodo Payments operations for international customers."""
 
     # Pricing in USD cents (100 cents = $1)
+    # One-time JOB-HUNT PASSES in USD cents. Informational only: Dodo charges
+    # the price set on each product (DODO_PRODUCT_IDS) in the Dodo dashboard,
+    # which was updated to these exact amounts. Keep all three in sync with
+    # frontend/src/lib/pricing.ts.
     PRICING_USD = {
         "starter": {
-            1: 100,     # $1.00/month
-            3: 3499,    # $34.99/quarter (10% discount)
-            6: 6499,    # $64.99/half-year (17% discount)
-            12: 11999,  # $119.99/year (23% discount)
+            1: 500,     # $5  30-day pass
+            3: 1200,    # $12 90-day pass
+            6: 2200,    # $22 6-month pass
+            12: 3900,   # $39 12-month pass
         },
         "pro": {
-            1: 200,     # $2.00/month
-            3: 10999,   # $109.99/quarter (8% discount)
-            6: 19999,   # $199.99/half-year (17% discount)
-            12: 35999,  # $359.99/year (25% discount)
+            1: 900,     # $9  30-day pass
+            3: 1900,    # $19 90-day pass
+            6: 3500,    # $35 6-month pass
+            12: 5900,   # $59 12-month pass
         }
     }
 

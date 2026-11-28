@@ -115,7 +115,11 @@ def process_drip_emails(db: Session) -> dict:
         .all()
     )
 
+    from app.utils.auth import is_undeliverable_email
+
     for user in free_users:
+        if is_undeliverable_email(user.email):
+            continue  # test/bot accounts — sending only causes bounces
         stats["checked"] += 1
         drip_start = user.drip_restarted_at if user.drip_restarted_at else user.created_at
         days_since_signup = (now - drip_start).days

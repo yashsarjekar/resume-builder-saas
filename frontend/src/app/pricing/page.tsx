@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/authStore';
 import api from '@/lib/api';
 import { trackStarterPurchase, trackProPurchase } from '@/lib/tracking';
+import { PRICES, PASS_LABEL, PASS_PERIOD, passSavingsPercent } from '@/lib/pricing';
 
 declare global {
   interface Window {
@@ -23,12 +24,14 @@ interface PricingPlan {
 
 type BillingCycle = 1 | 3 | 6 | 12;
 
-const billingOptions: { value: BillingCycle; label: string; discount?: string }[] = [
-  { value: 1, label: 'Monthly' },
-  { value: 3, label: 'Quarterly', discount: '10% off' },
-  { value: 6, label: 'Half-Yearly', discount: '17% off' },
-  { value: 12, label: 'Yearly', discount: '25% off' },
-];
+// One-time job-hunt passes (no auto-renewal). Prices live in lib/pricing.ts.
+const billingOptions: { value: BillingCycle; label: string; discount?: string }[] = ([1, 3, 6, 12] as BillingCycle[]).map(
+  (value) => ({
+    value,
+    label: PASS_LABEL[value],
+    discount: value > 1 ? `Save ${passSavingsPercent(value)}%` : undefined,
+  }),
+);
 
 function PricingContent() {
   const router = useRouter();
@@ -72,8 +75,8 @@ function PricingContent() {
     },
     {
       name: 'STARTER',
-      priceINR: { 1: 50, 3: 799, 6: 1499, 12: 2699 },
-      priceUSD: { 1: 1, 3: 34.99, 6: 64.99, 12: 119.99 },
+      priceINR: PRICES.starter.INR,
+      priceUSD: PRICES.starter.USD,
       resume_limit: isIndia ? 5 : 15,
       ats_analysis_limit: isIndia ? 10 : 15,
       features: isIndia ? [
@@ -104,8 +107,8 @@ function PricingContent() {
     },
     {
       name: 'PRO',
-      priceINR: { 1: 100, 3: 2699, 6: 4999, 12: 8999 },
-      priceUSD: { 1: 2, 3: 109.99, 6: 199.99, 12: 359.99 },
+      priceINR: PRICES.pro.INR,
+      priceUSD: PRICES.pro.USD,
       resume_limit: 'Unlimited',
       ats_analysis_limit: 'Unlimited',
       features: [
@@ -223,10 +226,7 @@ function PricingContent() {
     return isIndian ? `₹${Math.round(rounded)}` : `$${rounded.toFixed(2)}`;
   };
 
-  const getBillingLabel = () => {
-    const option = billingOptions.find(o => o.value === billingCycle);
-    return option?.label.toLowerCase() || 'month';
-  };
+  const getBillingLabel = () => PASS_PERIOD[billingCycle];
 
   const handleUpgrade = async (planName: string) => {
     if (!isAuthenticated) {
@@ -260,7 +260,7 @@ function PricingContent() {
         amount,
         currency,
         name: 'Resume Builder',
-        description: `${planName} Plan - ${getBillingLabel()}`,
+        description: `${planName} - ${PASS_LABEL[billingCycle]}`,
         order_id,
         handler: async function (response: any) {
           try {
@@ -271,8 +271,9 @@ function PricingContent() {
               plan: planName.toLowerCase()
             });
             const userEmail = user?.email;
-            if (planName.toLowerCase() === 'starter') trackStarterPurchase(response.razorpay_payment_id, userEmail);
-            else if (planName.toLowerCase() === 'pro') trackProPurchase(response.razorpay_payment_id, userEmail);
+            const paidPlan = planName.toLowerCase();
+            if (paidPlan === 'starter') trackStarterPurchase(response.razorpay_payment_id, userEmail, PRICES.starter.INR[billingCycle]);
+            else if (paidPlan === 'pro') trackProPurchase(response.razorpay_payment_id, userEmail, PRICES.pro.INR[billingCycle]);
             alert('Payment successful! Your account has been upgraded.');
             router.push('/dashboard');
           } catch (error: any) {
@@ -324,9 +325,9 @@ function PricingContent() {
           </p>
           <p className="mt-2 text-sm">
             {isIndian ? (
-              <span className="text-emerald-400 font-semibold">Starting at just ₹50/month · Indian Rupee pricing</span>
+              <span className="text-emerald-400 font-semibold">From ₹{PRICES.starter.INR[1]} · one-time pass, no auto-renewal</span>
             ) : (
-              <span className="text-emerald-400 font-semibold">Starting at just $1/month · International pricing (USD)</span>
+              <span className="text-emerald-400 font-semibold">From ${PRICES.starter.USD[1]} · one-time pass, no auto-renewal</span>
             )}
           </p>
         </div>
@@ -403,7 +404,7 @@ function PricingContent() {
         {billingCycle > 1 && (
           <div className="text-center mb-8">
             <span className="inline-block bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 px-4 py-2 rounded-full text-sm font-medium">
-              Save up to {billingCycle === 12 ? '25%' : billingCycle === 6 ? '17%' : '10%'} with {getBillingLabel()} billing
+              Save {passSavingsPercent(billingCycle)}% vs buying 30-day passes · one-time payment, no auto-renewal
             </span>
           </div>
         )}
@@ -440,13 +441,13 @@ function PricingContent() {
                       <div>
                         <span className="text-xl text-gray-600 line-through mr-2">{getPrice(plan)}</span>
                         <span className="text-4xl font-black text-emerald-400">{discountedPrice}</span>
-                        {plan.priceINR[1] > 0 && <span className="text-gray-500 text-sm ml-1">/{getBillingLabel()}</span>}
+                        {plan.priceINR[1] > 0 && <span className="text-gray-500 text-sm ml-1">for {getBillingLabel()}</span>}
                         <p className="text-xs text-emerald-500 mt-1">{couponDiscount}% off with coupon</p>
                       </div>
                     ) : (
                       <div>
                         <span className="text-4xl font-black text-white">{getPrice(plan)}</span>
-                        {plan.priceINR[1] > 0 && <span className="text-gray-500 text-sm ml-1">/{getBillingLabel()}</span>}
+                        {plan.priceINR[1] > 0 && <span className="text-gray-500 text-sm ml-1">for {getBillingLabel()}</span>}
                       </div>
                     )}
                   </div>

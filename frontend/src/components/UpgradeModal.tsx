@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { PRICES, formatPrice } from '@/lib/pricing';
 
 interface UpgradeModalProps {
   isOpen: boolean;
@@ -16,8 +17,8 @@ export default function UpgradeModal({ isOpen, onClose, region }: UpgradeModalPr
   const plans = [
     {
       name: 'Starter',
-      price: isIndia ? '₹299' : '$12.99',
-      period: '/month',
+      price: isIndia ? formatPrice(PRICES.starter.INR[1], 'INR') : formatPrice(PRICES.starter.USD[1], 'USD'),
+      period: ' for 30 days',
       features: [
         `${isIndia ? '5' : '15'} resumes per month`,
         `${isIndia ? '10' : '15'} ATS analyses per month`,
@@ -28,8 +29,8 @@ export default function UpgradeModal({ isOpen, onClose, region }: UpgradeModalPr
     },
     {
       name: 'Pro',
-      price: isIndia ? '₹999' : '$39.99',
-      period: '/month',
+      price: isIndia ? formatPrice(PRICES.pro.INR[1], 'INR') : formatPrice(PRICES.pro.USD[1], 'USD'),
+      period: ' for 30 days',
       badge: 'BEST VALUE',
       features: [
         'Unlimited resumes',

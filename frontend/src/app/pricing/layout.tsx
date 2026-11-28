@@ -2,7 +2,7 @@ import { Metadata } from 'next';
 
 export const metadata: Metadata = {
   title: 'Pricing Plans | Resume Builder - Free, Starter & Pro',
-  description: 'Choose the perfect Resume Builder plan. Free tier available. Starter plan at ₹50/month and Pro plan at ₹100/month with unlimited AI-powered features.',
+  description: 'Start free. Upgrade with a one-time job-hunt pass: Starter from ₹99 / $5 and Pro from ₹199 / $9 for 30 days. No subscription, no auto-renewal.',
   keywords: [
     'resume builder pricing',
     'AI resume builder cost',
@@ -15,7 +15,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: 'Pricing Plans | Resume Builder',
-    description: 'Choose the perfect Resume Builder plan. Free tier available with paid plans starting at ₹50/month.',
+    description: 'Start free, then pick a one-time job-hunt pass from ₹99 / $5. No auto-renewal.',
     type: 'website',
     locale: 'en_IN',
   },

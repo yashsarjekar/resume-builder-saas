@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState, useRef, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { trackStarterPurchase, trackProPurchase } from '@/lib/tracking';
+import { PRICES } from '@/lib/pricing';
 import { useAuthStore } from '@/store/authStore';
 import api from '@/lib/api';
 
@@ -53,9 +54,10 @@ function PaymentSuccessContent() {
         // Track the conversion
         if (user?.email && result.subscription_type) {
           if (result.subscription_type === 'starter') {
-            trackStarterPurchase(paymentId, user.email);
+            // Dodo = international USD checkout; duration isn't returned, so log the 30-day price
+            trackStarterPurchase(paymentId, user.email, PRICES.starter.USD[1], 'USD');
           } else if (result.subscription_type === 'pro') {
-            trackProPurchase(paymentId, user.email);
+            trackProPurchase(paymentId, user.email, PRICES.pro.USD[1], 'USD');
           }
         }
 

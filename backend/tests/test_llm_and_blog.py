@@ -387,3 +387,38 @@ def test_blog_get_not_rate_limited_but_other_public_is():
     assert asyncio.run(status("GET", "/api/blogger")) == 429      # prefix must be exact
     assert asyncio.run(status("POST", "/api/blog")) == 429         # writes still limited
     assert asyncio.run(status("GET", "/api/payment/pricing")) == 429
+
+
+def test_reserved_test_domains_detected():
+    from app.utils.auth import is_undeliverable_email
+    for e in ("a@example.com", "x@EXAMPLE.org", "b@foo.test", "c@bar.invalid", "d@localhost"):
+        assert is_undeliverable_email(e), e
+    for e in ("real@gmail.com", "s@cumminscollege.in", "a@examples.com", "z@myexample.com"):
+        assert not is_undeliverable_email(e), e
+
+
+def test_signup_blocks_example_com_only_in_production(client, monkeypatch):
+    from app.config import get_settings
+    payload = {"email": "bot@example.com", "name": "Bot", "password": "securepass123"}
+    monkeypatch.setattr(get_settings(), "ENVIRONMENT", "production")
+    r = client.post("/api/auth/signup", json=payload)
+    assert r.status_code == 400 and "real email" in r.json()["detail"]
+    monkeypatch.setattr(get_settings(), "ENVIRONMENT", "development")
+    assert client.post("/api/auth/signup", json=payload).status_code == 201
+
+
+def test_pass_prices_consistent_between_backend_and_frontend():
+    """Razorpay INR + Dodo USD must equal frontend/src/lib/pricing.ts."""
+    import re
+    from pathlib import Path
+    from app.services.razorpay_service import RazorpayService
+    from app.services.dodo_service import DodoService
+    ts = (Path(__file__).resolve().parents[2] / "frontend/src/lib/pricing.ts").read_text()
+    for plan in ("starter", "pro"):
+        block = re.search(plan + r":\s*\{\s*INR:\s*\{([^}]*)\},\s*USD:\s*\{([^}]*)\}", ts)
+        inr = {int(k): int(v) for k, v in re.findall(r"(\d+):\s*(\d+)", block.group(1))}
+        usd = {int(k): int(v) for k, v in re.findall(r"(\d+):\s*(\d+)", block.group(2))}
+        assert RazorpayService.PRICING[plan] == inr, plan
+        assert {k: v // 100 for k, v in DodoService.PRICING_USD[plan].items()} == usd, plan
+        for m in (3, 6, 12):  # longer passes must be cheaper per month
+            assert inr[m] / m < inr[1] and usd[m] / m < usd[1], (plan, m)

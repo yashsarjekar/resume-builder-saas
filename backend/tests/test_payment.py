@@ -56,29 +56,29 @@ class TestRazorpayService:
 
         # Check starter plan
         starter = next(p for p in pricing.plans if p.plan == "starter")
-        # Prices come from razorpay_service.PRICING (Starter ₹50/mo since 3df2d54)
-        assert starter.monthly_price == 50
-        assert starter.quarterly_price == 799
-        assert starter.half_yearly_price == 1499
-        assert starter.yearly_price == 2799
+        P = razorpay_service.PRICING
+        assert starter.monthly_price == P["starter"][1]
+        assert starter.quarterly_price == P["starter"][3]
+        assert starter.half_yearly_price == P["starter"][6]
+        assert starter.yearly_price == P["starter"][12]
         assert starter.resume_limit == settings.STARTER_RESUME_LIMIT
         assert starter.ats_analysis_limit == settings.STARTER_ATS_ANALYSIS_LIMIT
         assert not starter.is_popular
 
         # Check pro plan
         pro = next(p for p in pricing.plans if p.plan == "pro")
-        assert pro.monthly_price == 100
+        assert pro.monthly_price == razorpay_service.PRICING["pro"][1]
         assert pro.is_popular
 
     def test_calculate_amount_valid(self, razorpay_service):
         """Test amount calculation for valid plan and duration."""
         # Starter monthly
         amount = razorpay_service.calculate_amount("starter", 1)
-        assert amount == 5000  # Rs. 50 in paise
+        assert amount == razorpay_service.PRICING["starter"][1] * 100  # paise
 
         # Pro yearly
         amount = razorpay_service.calculate_amount("pro", 12)
-        assert amount == 899900  # Rs. 8999 in paise
+        assert amount == razorpay_service.PRICING["pro"][12] * 100
 
     def test_calculate_amount_invalid_plan(self, razorpay_service):
         """Test amount calculation with invalid plan."""
@@ -172,7 +172,8 @@ class TestCreateOrder:
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
         assert data["order_id"] == "order_test123"
-        assert data["amount"] == 5000
+        from app.services.razorpay_service import RazorpayService
+        assert data["amount"] == RazorpayService.PRICING["starter"][1] * 100
         assert data["currency"] == "INR"
         assert data["plan"] == "starter"
         assert data["duration_months"] == 1

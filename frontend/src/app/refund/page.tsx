@@ -129,13 +129,13 @@ export default function RefundPolicyPage() {
               <h3 className="text-xl font-semibold text-gray-800 mb-3">6.2 Example Calculation</h3>
               <div className="bg-gray-50 p-4 rounded-lg mb-4">
                 <p className="text-gray-700">
-                  <strong>Scenario:</strong> You purchased PRO Annual (₹8,999) and request a refund after 2 months
+                  <strong>Scenario:</strong> You purchased a PRO 12-month pass (₹1,499) and request a refund after 2 months
                   with minimal usage.
                 </p>
                 <p className="text-gray-700 mt-2">
-                  <strong>Calculation:</strong> ₹8,999 ÷ 12 = ₹749.92/month<br />
-                  <strong>Minimum charge:</strong> 3 months × ₹749.92 = ₹2,249.76<br />
-                  <strong>Refund:</strong> ₹8,999 - ₹2,249.76 = <strong>₹6,749.24</strong>
+                  <strong>Calculation:</strong> ₹1,499 ÷ 12 = ₹124.92/month<br />
+                  <strong>Minimum charge:</strong> 3 months × ₹124.92 = ₹374.75<br />
+                  <strong>Refund:</strong> ₹1,499 - ₹374.75 = <strong>₹1,124.25</strong>
                 </p>
               </div>
             </section>

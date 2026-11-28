@@ -64,16 +64,16 @@ export default function TermsOfServicePage() {
               </p>
               <ul className="list-disc pl-6 text-gray-700 space-y-2 mb-4">
                 <li><strong>FREE:</strong> 1 resume, 2 ATS analyses, 10 AI assists/day</li>
-                <li><strong>STARTER:</strong> 5 resumes, 10 ATS analyses, 50 AI assists/day (₹299/month)</li>
-                <li><strong>PRO:</strong> Unlimited resumes, unlimited ATS analyses, unlimited AI assists (₹999/month)</li>
+                <li><strong>STARTER:</strong> 5 resumes, 10 ATS analyses, 50 AI assists/day (one-time pass from ₹99 / $5 for 30 days)</li>
+                <li><strong>PRO:</strong> Unlimited resumes, unlimited ATS analyses, unlimited AI assists (one-time pass from ₹199 / $9 for 30 days)</li>
               </ul>
 
               <h3 className="text-xl font-semibold text-gray-800 mb-3">4.2 Payment</h3>
               <ul className="list-disc pl-6 text-gray-700 space-y-2 mb-4">
-                <li>Payments are processed securely through Razorpay</li>
-                <li>Subscriptions are billed monthly unless otherwise specified</li>
-                <li>All prices are in Indian Rupees (INR)</li>
-                <li>You authorize us to charge your payment method on a recurring basis</li>
+                <li>Payments are processed securely through Razorpay (India) and Dodo Payments (international)</li>
+                <li>Paid plans are one-time passes for a fixed period (30 days, 90 days, 6 months or 12 months)</li>
+                <li>Prices are shown in Indian Rupees (INR) for India and US Dollars (USD) elsewhere</li>
+                <li>Passes do not auto-renew; you are charged only when you buy a pass</li>
               </ul>
 
               <h3 className="text-xl font-semibold text-gray-800 mb-3">4.3 Billing</h3>
