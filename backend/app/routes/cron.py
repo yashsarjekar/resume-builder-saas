@@ -11,7 +11,8 @@ from app.database import get_db
 from app.config import get_settings
 from app.services.drip_service import process_drip_emails, DRIP_EMAIL_SUBJECTS, DRIP_TEMPLATE_NAMES, _build_drip_text
 from app.services.email_service import email_service
-from app.services.blog_generator import blog_generator, GLOBAL_KEYWORD_BANK, _auto_seed_keywords
+from app.services.blog_generator import blog_generator, GLOBAL_KEYWORD_BANK, replenish_keywords
+from app.services.llm_client import llm_client
 from app.services.indexnow_service import indexnow_service
 from app.services.google_indexing_service import google_indexing_service
 
@@ -289,17 +290,54 @@ def run_seed_keywords(
 
     from app.models.blog import BlogKeyword
 
-    inserted = _auto_seed_keywords(db)
-    skipped  = len(GLOBAL_KEYWORD_BANK) - inserted
-    pending  = db.query(BlogKeyword).filter(BlogKeyword.status == "pending").count()
+    result  = replenish_keywords(db)
+    pending = db.query(BlogKeyword).filter(BlogKeyword.status == "pending").count()
 
     return {
         "status":        "ok",
-        "inserted":      inserted,
-        "skipped":       skipped,
+        "inserted":      result["static"] + result["llm"] + result["programmatic"],
+        "from_static":   result["static"],
+        "from_llm":      result["llm"],
+        "from_fallback": result["programmatic"],
         "total_pending": pending,
         "total_in_bank": len(GLOBAL_KEYWORD_BANK),
+        "errors":        result["errors"],
     }
+
+
+# ── POST /api/cron/llm-health ─────────────────────────────────────────────
+
+@router.post("/llm-health")
+def llm_health(
+    x_cron_secret: str = Header(..., alias="X-Cron-Secret"),
+):
+    """
+    Diagnostic: send a tiny prompt to each configured LLM provider
+    individually and report which ones work. Protected by X-Cron-Secret.
+    """
+    settings = get_settings()
+    if not settings.CRON_SECRET or x_cron_secret != settings.CRON_SECRET:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid cron secret",
+        )
+
+    results = {}
+    original = settings.LLM_PROVIDER_ORDER
+    allow_paid = settings.LLM_ALLOW_PAID_FALLBACK
+    for name in llm_client.available_providers():
+        settings.LLM_PROVIDER_ORDER = name
+        settings.LLM_ALLOW_PAID_FALLBACK = False
+        try:
+            text = llm_client.complete("Reply with exactly: OK", "ping", max_tokens=20)
+            results[name] = {"ok": True, "reply": text.strip()[:40]}
+        except Exception as exc:  # noqa: BLE001
+            results[name] = {"ok": False, "error": str(exc)[:300]}
+        finally:
+            settings.LLM_PROVIDER_ORDER = original
+            settings.LLM_ALLOW_PAID_FALLBACK = allow_paid
+
+    return {"providers": results, "order": original}
 
 
 # ── POST /api/cron/check-latex ────────────────────────────────────────────

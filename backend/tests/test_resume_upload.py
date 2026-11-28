@@ -47,7 +47,7 @@ class TestResumeParserService:
 
     def test_extract_text_from_docx(self):
         """Test DOCX text extraction."""
-        with patch('docx.Document') as mock_doc:
+        with patch('app.services.resume_parser_service.Document') as mock_doc:
             # Mock paragraphs
             mock_para1 = Mock()
             mock_para1.text = "John Doe"
@@ -146,9 +146,9 @@ class TestResumeParserService:
         result = self.parser_service.convert_to_resume_format(parsed_data)
 
         # Verify structure
-        assert "personal_info" in result
-        assert result["personal_info"]["full_name"] == "Jane Smith"
-        assert result["personal_info"]["email"] == "jane@example.com"
+        assert "personalInfo" in result
+        assert result["personalInfo"]["name"] == "Jane Smith"
+        assert result["personalInfo"]["email"] == "jane@example.com"
 
         assert "experience" in result
         assert len(result["experience"]) == 1
@@ -207,7 +207,7 @@ class TestResumeUploadEndpoint:
                 }
 
                 response = test_client.post(
-                    "/api/resumes/upload",
+                    "/api/resume/upload",
                     files=files,
                     headers=auth_headers
                 )
@@ -242,7 +242,7 @@ class TestResumeUploadEndpoint:
                 }
 
                 response = test_client.post(
-                    "/api/resumes/upload",
+                    "/api/resume/upload",
                     files=files,
                     headers=auth_headers
                 )
@@ -256,7 +256,7 @@ class TestResumeUploadEndpoint:
         }
 
         response = test_client.post(
-            "/api/resumes/upload",
+            "/api/resume/upload",
             files=files,
             headers=auth_headers
         )
@@ -273,7 +273,7 @@ class TestResumeUploadEndpoint:
         }
 
         response = test_client.post(
-            "/api/resumes/upload",
+            "/api/resume/upload",
             files=files,
             headers=auth_headers
         )
@@ -287,9 +287,10 @@ class TestResumeUploadEndpoint:
             "file": ("resume.pdf", BytesIO(b"test"), "application/pdf")
         }
 
-        response = test_client.post("/api/resumes/upload", files=files)
+        response = test_client.post("/api/resume/upload", files=files)
 
-        assert response.status_code == 401
+        # HTTPBearer rejects missing credentials with 401 or 403 depending on FastAPI version
+        assert response.status_code in (401, 403)
 
     def test_upload_resume_limit_exceeded(self, test_client, auth_headers, test_user, db_session):
         """Test upload when resume limit is exceeded."""
@@ -302,7 +303,7 @@ class TestResumeUploadEndpoint:
         }
 
         response = test_client.post(
-            "/api/resumes/upload",
+            "/api/resume/upload",
             files=files,
             headers=auth_headers
         )
@@ -320,7 +321,7 @@ class TestResumeUploadEndpoint:
             mock_parse.side_effect = ValueError("Could not extract text")
 
             response = test_client.post(
-                "/api/resumes/upload",
+                "/api/resume/upload",
                 files=files,
                 headers=auth_headers
             )

@@ -1,0 +1,312 @@
+"""
+Tests for the free-first LLM client and the automated blog pipeline.
+
+No network: httpx calls are served by httpx.MockTransport and the
+blog generator's LLM / IndexNow / Google calls are patched.
+"""
+
+import json
+from datetime import datetime
+from unittest.mock import patch
+
+import httpx
+import pytest
+
+from app.models.blog import BlogKeyword, BlogPost
+from app.services import blog_generator as bg
+from app.services.llm_client import LLMClient, LLMError
+
+
+# ── LLM client ─────────────────────────────────────────────────────────────
+
+def _ok(text):
+    return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
+
+
+@pytest.fixture
+def client_factory(monkeypatch):
+    """Build an LLMClient whose HTTP calls go to `handler`."""
+    def make(handler, **settings_overrides):
+        c = LLMClient()
+        defaults = dict(
+            GEMINI_API_KEY="g-key", GROQ_API_KEY="q-key", OPENROUTER_API_KEY="o-key",
+            ANTHROPIC_API_KEY="", LLM_ALLOW_PAID_FALLBACK=False,
+            LLM_PROVIDER_ORDER="gemini,groq,openrouter",
+            LLM_LONG_PROVIDER_ORDER="gemini,openrouter,groq",
+        )
+        defaults.update(settings_overrides)
+        for k, v in defaults.items():
+            monkeypatch.setattr(c.settings, k, v)
+        c._http = httpx.Client(transport=httpx.MockTransport(handler))
+        monkeypatch.setattr("app.services.llm_client.time.sleep", lambda *_: None)
+        return c
+    return make
+
+
+def test_llm_uses_first_provider(client_factory):
+    calls = []
+
+    def handler(req):
+        calls.append(req.url.host)
+        return _ok("hello")
+
+    c = client_factory(handler)
+    assert c.complete("sys", "user") == "hello"
+    assert calls == ["generativelanguage.googleapis.com"]
+
+
+def test_llm_falls_back_on_rate_limit(client_factory):
+    calls = []
+
+    def handler(req):
+        calls.append(req.url.host)
+        if "googleapis" in req.url.host:
+            return httpx.Response(429, json={"error": "quota"})
+        return _ok("from groq")
+
+    c = client_factory(handler)
+    assert c.complete("sys", "user") == "from groq"
+    # gemini retried once, then groq
+    assert calls == ["generativelanguage.googleapis.com"] * 2 + ["api.groq.com"]
+
+
+def test_llm_falls_back_on_empty_output(client_factory):
+    def handler(req):
+        if "googleapis" in req.url.host:
+            return _ok("   ")
+        return _ok("non-empty")
+
+    assert client_factory(handler).complete("s", "u") == "non-empty"
+
+
+def test_llm_long_task_uses_long_order(client_factory):
+    calls = []
+
+    def handler(req):
+        calls.append(req.url.host)
+        if "googleapis" in req.url.host:
+            return httpx.Response(500)
+        return _ok("article")
+
+    c = client_factory(handler)
+    c.complete("s", "u", task="long")
+    assert calls[-1] == "openrouter.ai"  # long order: gemini -> openrouter
+
+
+def test_llm_retries_without_reasoning_effort(client_factory):
+    bodies = []
+
+    def handler(req):
+        body = json.loads(req.content)
+        bodies.append(body)
+        if "reasoning_effort" in body:
+            return httpx.Response(400, json={"error": "unsupported"})
+        return _ok("ok")
+
+    c = client_factory(handler, GEMINI_REASONING_EFFORT="none")
+    assert c.complete("s", "u") == "ok"
+    assert "reasoning_effort" in bodies[0] and "reasoning_effort" not in bodies[1]
+
+
+def test_llm_skips_unconfigured_and_raises_when_none(client_factory):
+    c = client_factory(lambda r: _ok("x"), GEMINI_API_KEY="", GROQ_API_KEY="", OPENROUTER_API_KEY="")
+    with pytest.raises(LLMError, match="No LLM provider configured"):
+        c.complete("s", "u")
+
+
+def test_llm_all_fail_raises(client_factory):
+    c = client_factory(lambda r: httpx.Response(503))
+    with pytest.raises(LLMError, match="All LLM providers failed"):
+        c.complete("s", "u")
+
+
+def test_llm_paid_fallback_only_when_enabled(client_factory):
+    c = client_factory(lambda r: httpx.Response(503), ANTHROPIC_API_KEY="sk-x")
+    assert "anthropic" not in c.available_providers()
+    c2 = client_factory(lambda r: httpx.Response(503), ANTHROPIC_API_KEY="sk-x",
+                        LLM_ALLOW_PAID_FALLBACK=True)
+    assert c2.available_providers()[-1] == "anthropic"
+
+
+# ── Blog generator ─────────────────────────────────────────────────────────
+
+def _article(title, slug, words=1200):
+    meta = {
+        "title": title, "slug": slug, "excerpt": "e" * 150,
+        "meta_description": "m" * 150, "tags": ["a", "b"], "lsi_keywords": ["x"],
+    }
+    body = "<p class=\"lead\">Hook</p><h2>Section</h2><p>" + ("word " * words) + "</p>"
+    return json.dumps(meta) + "\n" + bg.CONTENT_DELIMITER + "\n" + body
+
+
+@pytest.fixture
+def no_pings():
+    with patch.object(bg.indexnow_service, "submit_urls", return_value=(True, "ok")), \
+         patch.object(bg.google_indexing_service, "submit_blog_post", return_value=(True, "ok")):
+        yield
+
+
+def _fake_llm(responses_by_keyword=None, keyword_json=None):
+    """Return a fake llm_client.complete that writes articles per keyword."""
+    def complete(system, user, max_tokens=4096, task="general", temperature=0.7):
+        if task == "long":
+            kw = user.split('targeting the keyword: "', 1)[1].split('"', 1)[0]
+            if responses_by_keyword and kw in responses_by_keyword:
+                return responses_by_keyword[kw]
+            return _article(kw.title()[:60], bg._slugify(kw))
+        if keyword_json is None:
+            raise LLMError("keyword generation unavailable")
+        return keyword_json
+    return complete
+
+
+def test_blog_generates_posts_from_pending_keywords(db_session, no_pings):
+    for kw, cat in [("resume tips one", "resume-tips"),
+                    ("interview tips one", "interview-prep"),
+                    ("career tips one", "career-advice")]:
+        db_session.add(BlogKeyword(keyword=kw, category=cat, buyer_intent=8, status="pending"))
+    db_session.commit()
+
+    with patch.object(bg.llm_client, "complete", side_effect=_fake_llm()):
+        report = bg.blog_generator.run_daily_generation(db_session, count=3)
+
+    assert report.blogs_published == 3
+    assert db_session.query(BlogPost).count() == 3
+    assert db_session.query(BlogKeyword).filter_by(status="pending").count() == 0
+    post = db_session.query(BlogPost).first()
+    assert post.word_count >= bg.MIN_WORDS and post.indexnow_submitted
+
+
+def test_blog_replenishes_with_llm_when_bank_exhausted(db_session, no_pings):
+    """Production failure: every static keyword used -> previously 0 posts forever."""
+    for keyword, category, *_ in bg.GLOBAL_KEYWORD_BANK:
+        db_session.add(BlogKeyword(keyword=keyword, category=category, status="used"))
+    db_session.commit()
+
+    new_kws = json.dumps([
+        {"keyword": "how to write a resume for a nurse returning to work", "category": "resume-tips", "buyer_intent": 8},
+        {"keyword": "panel interview tips for teachers", "category": "interview-prep", "buyer_intent": 7},
+        {"keyword": "how to move from QA to product management", "category": "career-advice", "buyer_intent": 7},
+        {"keyword": bg.GLOBAL_KEYWORD_BANK[0][0], "category": "resume-tips", "buyer_intent": 9},  # dup → ignored
+    ])
+    with patch.object(bg.llm_client, "complete", side_effect=_fake_llm(keyword_json=new_kws)):
+        report = bg.blog_generator.run_daily_generation(db_session, count=3)
+
+    assert report.blogs_published == 3
+    assert db_session.query(BlogKeyword).filter(
+        BlogKeyword.keyword == bg.GLOBAL_KEYWORD_BANK[0][0]).count() == 1
+
+
+def test_blog_programmatic_fallback_when_llm_keywords_fail(db_session, no_pings):
+    for keyword, category, *_ in bg.GLOBAL_KEYWORD_BANK:
+        db_session.add(BlogKeyword(keyword=keyword, category=category, status="used"))
+    db_session.commit()
+
+    with patch.object(bg.llm_client, "complete", side_effect=_fake_llm(keyword_json=None)):
+        report = bg.blog_generator.run_daily_generation(db_session, count=3)
+
+    assert report.blogs_published == 3
+    assert any("LLM keyword generation failed" in e for e in report.errors)
+    assert db_session.query(BlogKeyword).filter_by(status="pending").count() > 100
+
+
+def test_blog_short_output_keeps_keyword_pending(db_session, no_pings):
+    db_session.add(BlogKeyword(keyword="short post topic", category="resume-tips", status="pending"))
+    db_session.commit()
+    short = {"short post topic": _article("Short", "short-post-topic", words=100)}
+
+    with patch.object(bg.llm_client, "complete", side_effect=_fake_llm(short)), \
+         patch.object(bg, "replenish_keywords", return_value={"static": 0, "llm": 0, "programmatic": 0, "errors": []}):
+        report = bg.blog_generator.run_daily_generation(db_session, count=1)
+
+    assert report.blogs_published == 0
+    assert db_session.query(BlogKeyword).filter_by(keyword="short post topic").one().status == "pending"
+    assert any("Low-quality" in e for e in report.errors)
+    assert any("0 posts generated" in e for e in report.errors)
+
+
+def test_blog_llm_outage_keeps_keyword_pending(db_session, no_pings):
+    db_session.add(BlogKeyword(keyword="outage topic", category="resume-tips", status="pending"))
+    db_session.commit()
+    with patch.object(bg.llm_client, "complete", side_effect=LLMError("all down")), \
+         patch.object(bg, "replenish_keywords", return_value={"static": 0, "llm": 0, "programmatic": 0, "errors": []}):
+        report = bg.blog_generator.run_daily_generation(db_session, count=1)
+    assert report.blogs_published == 0
+    assert db_session.query(BlogKeyword).one().status == "pending"
+
+
+def test_blog_duplicate_slug_skipped(db_session, no_pings):
+    db_session.add(BlogPost(slug="existing-topic", title="Existing", content="<p>x</p>",
+                            category="resume-tips", tags=[], author="t", read_time=3,
+                            status="published", published_at=datetime.utcnow()))
+    db_session.add(BlogKeyword(keyword="existing topic", category="resume-tips", status="pending"))
+    db_session.commit()
+    with patch.object(bg.llm_client, "complete", side_effect=_fake_llm()), \
+         patch.object(bg, "replenish_keywords", return_value={"static": 0, "llm": 0, "programmatic": 0, "errors": []}):
+        report = bg.blog_generator.run_daily_generation(db_session, count=1)
+    assert report.blogs_published == 0
+    assert db_session.query(BlogKeyword).one().status == "used"
+    assert db_session.query(BlogPost).count() == 1
+
+
+def test_blog_parses_preface_and_fenced_html():
+    raw = ("Sure! Here is the post:\n" + json.dumps({"title": "T", "slug": "t"})
+           + "\n" + bg.CONTENT_DELIMITER + "\n```html\n<p>body</p>\n```")
+    with patch.object(bg.llm_client, "complete", return_value=raw):
+        data = bg.blog_generator._call_claude("kw", "resume-tips", [])
+    assert data["title"] == "T" and data["content"] == "<p>body</p>"
+
+
+def test_blog_parses_missing_delimiter():
+    raw = json.dumps({"title": "T", "slug": "t"}) + "\n<p>body only</p>"
+    with patch.object(bg.llm_client, "complete", return_value=raw):
+        data = bg.blog_generator._call_claude("kw", "resume-tips", [])
+    assert data["content"] == "<p>body only</p>"
+
+
+# ── Blog + cron HTTP endpoints ─────────────────────────────────────────────
+
+CRON = {"X-Cron-Secret": "test-cron-secret"}
+
+
+def test_blog_api_endpoints(client, db_session):
+    for i in range(3):
+        db_session.add(BlogPost(slug=f"post-{i}", title=f"Post {i}", content="<p>c</p>",
+                                category="resume-tips", tags=[], author="t", read_time=3,
+                                status="published", published_at=datetime.utcnow()))
+    db_session.add(BlogPost(slug="draft", title="Draft", content="", category="resume-tips",
+                            tags=[], author="t", read_time=3, status="draft"))
+    db_session.commit()
+
+    r = client.get("/api/blog?per_page=2&page=2")
+    assert r.status_code == 200 and r.json()["total"] == 3 and len(r.json()["posts"]) == 1
+    assert len(client.get("/api/blog/slugs").json()) == 3
+    assert len(client.get("/api/blog/sitemap-data").json()) == 3
+    assert client.get("/api/blog/post-1").json()["content"] == "<p>c</p>"
+    assert client.get("/api/blog/draft").status_code == 404
+
+
+def test_cron_requires_secret(client):
+    assert client.post("/api/cron/generate-blogs", headers={"X-Cron-Secret": "bad"}).status_code == 403
+    assert client.post("/api/cron/seed-keywords", headers={"X-Cron-Secret": "bad"}).status_code == 403
+    assert client.post("/api/cron/llm-health", headers={"X-Cron-Secret": "bad"}).status_code == 403
+
+
+def test_cron_generate_blogs_endpoint(client, db_session, no_pings):
+    with patch.object(bg.llm_client, "complete", side_effect=_fake_llm(keyword_json=None)), \
+         patch("app.routes.cron.indexnow_service.submit_pending_posts", return_value={"errors": []}), \
+         patch("app.routes.cron.google_indexing_service.submit_pending_posts", return_value={"errors": []}):
+        r = client.post("/api/cron/generate-blogs", headers=CRON)
+    assert r.status_code == 200
+    assert r.json()["blogs_published"] >= 1
+
+
+def test_cron_seed_keywords_endpoint(client, db_session):
+    r = client.post("/api/cron/seed-keywords", headers=CRON)
+    assert r.status_code == 200
+    assert r.json()["from_static"] > 100 and r.json()["total_pending"] > 100
+
+
+def test_cron_llm_health_no_providers(client):
+    r = client.post("/api/cron/llm-health", headers=CRON)
+    assert r.status_code == 200 and r.json()["providers"] == {}

@@ -74,34 +74,59 @@ def sample_job_description():
 
 @pytest.fixture
 def mock_ats_analysis_response():
-    """Mock ATS analysis response from Claude."""
+    """Mock ATS analysis response (v2 schema)."""
     return ATSAnalysisResponse(
-        ats_score=75,
+        overall_ats_score=75,
         category="Good",
+        dimension_scores={
+            "role_alignment": 80,
+            "technical_compatibility": 70,
+            "content_match": 75,
+            "experience_quality": 72,
+        },
+        role_analysis={
+            "job_role_type": "Backend Engineer",
+            "resume_role_type": "Software Engineer",
+            "match_level": "DIRECT",
+            "explanation": "Same engineering track with overlapping stack.",
+        },
+        technical_issues=[
+            {"issue": "Dates inconsistent", "severity": "LOW", "fix": "Use MMM YYYY"},
+        ],
+        keyword_analysis={
+            "matched_keywords": ["Python", "Django"],
+            "missing_critical_keywords": ["FastAPI", "AWS"],
+            "missing_recommended_keywords": ["Docker", "CI/CD"],
+            "keyword_density": "OPTIMAL",
+        },
         strengths=[
-            "Strong technical skills matching job requirements",
-            "Relevant experience with Python and web frameworks",
-            "Good educational background from premier institution"
+            {"category": "Skills", "detail": "Strong technical skills matching job requirements"},
         ],
         weaknesses=[
-            "Missing specific experience with FastAPI",
-            "No mention of cloud platforms (AWS/GCP)",
-            "Limited details on CI/CD pipeline experience"
+            {"category": "Cloud", "detail": "No mention of cloud platforms (AWS/GCP)", "priority": "HIGH"},
         ],
-        suggestions=[
-            "Add specific FastAPI projects or experience",
-            "Include cloud platform certifications or experience",
-            "Highlight any DevOps or CI/CD work",
-            "Quantify achievements with metrics"
+        actionable_suggestions=[
+            {"action": "Add FastAPI projects", "rationale": "Required by JD", "priority": "HIGH"},
         ],
-        missing_keywords=["FastAPI", "AWS", "Docker", "microservices", "CI/CD"]
+        missing_elements={
+            "required_skills": ["FastAPI", "AWS"],
+            "required_qualifications": [],
+            "recommended_additions": ["Docker"],
+        },
     )
 
 
 @pytest.fixture
 def mock_optimization_result():
-    """Mock resume optimization result."""
+    """Mock resume optimization result (v2 schema)."""
     return ResumeOptimizationResponse(
+        optimization_possible=True,
+        role_compatibility={
+            "job_role": "Backend Engineer",
+            "resume_role": "Software Engineer",
+            "match_level": "DIRECT",
+            "suitable_for_optimization": True,
+        },
         optimized_content={
             "personalInfo": {
                 "name": "John Doe",
@@ -114,26 +139,34 @@ def mock_optimization_result():
                     "company": "Tech Corp",
                     "position": "Senior Software Engineer",
                     "duration": "2020-2023",
-                    "description": "Developed scalable web applications using Python, Django, and FastAPI. Implemented microservices architecture and CI/CD pipelines using Docker and GitHub Actions."
+                    "description": "Developed scalable web applications using Python, Django, and FastAPI."
                 }
             ],
             "education": [
-                {
-                    "institution": "IIT Mumbai",
-                    "degree": "B.Tech in Computer Science",
-                    "year": "2020"
-                }
+                {"institution": "IIT Mumbai", "degree": "B.Tech in Computer Science", "year": "2020"}
             ],
             "skills": ["Python", "Django", "FastAPI", "React", "PostgreSQL", "Docker", "AWS", "CI/CD"]
         },
-        changes_made=[
-            "Enhanced job title to 'Senior' to match experience level",
-            "Added FastAPI and microservices experience",
-            "Included Docker and CI/CD pipeline implementation",
-            "Added AWS to skills section"
-        ],
-        summary="Resume optimized to better match job requirements. Added missing keywords and quantified achievements.",
-        ats_score_improvement=20
+        changes_made={
+            "formatting_fixes": [],
+            "keyword_additions": ["FastAPI", "AWS"],
+            "rewording_improvements": ["Stronger action verbs"],
+            "quantification_additions": [],
+            "reordering": [],
+            "section_additions": [],
+        },
+        keywords_added={"from_job_description": ["FastAPI", "AWS"], "justification": "Present in JD"},
+        estimated_ats_improvement={
+            "before_score": 65, "after_score": 85, "improvement": 20, "confidence": "MEDIUM",
+        },
+        optimization_summary="Resume optimized to better match job requirements.",
+        warnings=[],
+        authenticity_verification={
+            "all_companies_unchanged": True,
+            "all_dates_unchanged": True,
+            "no_fabricated_skills": True,
+            "no_invented_projects": True,
+        },
     )
 
 
@@ -275,10 +308,11 @@ class TestAnalyzeATS:
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
         assert data["ats_score"] == 75
-        assert len(data["strengths"]) == 3
-        assert len(data["weaknesses"]) == 3
-        assert len(data["suggestions"]) == 4
-        assert "FastAPI" in data["missing_keywords"]
+        assert data["overall_ats_score"] == 75
+        assert len(data["strengths"]) == 1
+        assert len(data["weaknesses"]) == 1
+        assert len(data["actionable_suggestions"]) == 1
+        assert "FastAPI" in data["keyword_analysis"]["missing_critical_keywords"]
 
         # Verify usage count was incremented
         db_session.refresh(test_user)
@@ -414,7 +448,7 @@ class TestOptimizeResume:
     ):
         """Test successful resume optimization."""
         mock_optimize.return_value = mock_optimization_result
-        mock_ats_analysis_response.ats_score = 85
+        mock_ats_analysis_response.overall_ats_score = 85
         mock_analyze.return_value = mock_ats_analysis_response
 
         response = client.post(
@@ -431,11 +465,11 @@ class TestOptimizeResume:
         assert data["message"] == "Resume optimized successfully"
         assert data["resume_id"] == test_resume.id
         assert data["ats_score"] == 85
-        assert len(data["changes_made"]) > 0
+        assert len(data["changes_made"]["keyword_additions"]) > 0
 
-        # Verify usage count was incremented
+        # Optimization intentionally does NOT count as an ATS analysis (see routes/ai.py)
         db_session.refresh(test_user)
-        assert test_user.ats_analysis_count == 1
+        assert test_user.ats_analysis_count == 0
 
         # Verify resume was updated
         db_session.refresh(test_resume)

@@ -5,7 +5,7 @@ This module defines all data validation models for Claude AI operations
 including ATS analysis, resume optimization, and content generation.
 """
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, computed_field
 from typing import Optional, List, Dict, Any
 
 
@@ -116,7 +116,9 @@ class ATSAnalysisResponse(BaseModel):
     actionable_suggestions: List[ActionableSuggestion]
     missing_elements: MissingElements
 
-    # Backwards compatibility fields (deprecated but kept for old API calls)
+    # Backwards compatibility: serialized so clients reading `ats_score`
+    # (e.g. frontend builder page) keep working.
+    @computed_field  # type: ignore[misc]
     @property
     def ats_score(self) -> int:
         """Alias for overall_ats_score (backwards compatibility)."""

@@ -14,11 +14,10 @@ import re
 from datetime import datetime
 from typing import Optional
 
-from anthropic import Anthropic, APIError, APITimeoutError, RateLimitError
 from sqlalchemy.orm import Session
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from app.config import get_settings
+from app.services.llm_client import llm_client
 from app.models.interview import InterviewAnswer, InterviewQuestion, InterviewSession
 
 logger = logging.getLogger(__name__)
@@ -172,25 +171,18 @@ class InterviewService:
     """
 
     def __init__(self) -> None:
-        self.client     = Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-        self.model      = HAIKU_MODEL
+        self.client     = llm_client
         self.max_tokens = 4096
 
-    # ── Internal Claude call ───────────────────────────────────────────────
+    # ── Internal LLM call (free providers first) ──────────────────────────
 
-    @retry(
-        retry=retry_if_exception_type((APITimeoutError, RateLimitError)),
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=2, max=15),
-    )
     def _call(self, system: str, user: str, max_tokens: Optional[int] = None) -> str:
-        resp = self.client.messages.create(
-            model=self.model,
-            max_tokens=max_tokens or self.max_tokens,
+        return self.client.complete(
             system=system,
-            messages=[{"role": "user", "content": user}],
+            user=user,
+            max_tokens=max_tokens or self.max_tokens,
+            temperature=0.4,
         )
-        return resp.content[0].text
 
     # ── 1. Generate questions ──────────────────────────────────────────────
 

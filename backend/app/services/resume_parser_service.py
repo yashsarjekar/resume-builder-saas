@@ -10,7 +10,7 @@ from typing import Dict, Any, Optional
 from io import BytesIO
 import PyPDF2
 from docx import Document
-from anthropic import Anthropic
+from app.services.llm_client import llm_client
 import os
 import json
 
@@ -22,7 +22,7 @@ class ResumeParserService:
 
     def __init__(self):
         """Initialize the resume parser service."""
-        self.anthropic_client = Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+        self.llm = llm_client
 
     def extract_text_from_pdf(self, file_content: bytes) -> str:
         """
@@ -161,17 +161,12 @@ CRITICAL INSTRUCTIONS:
 - For experience bullets: extract EVERY achievement separately, preserving exact wording
 - Return ONLY the JSON object, no additional text"""
 
-            response = self.anthropic_client.messages.create(
-                model="claude-sonnet-4-5-20250929",  # Claude 4.5 Sonnet
-                max_tokens=8192,  # Increased for better parsing
-                messages=[{
-                    "role": "user",
-                    "content": prompt
-                }]
-            )
-
-            # Extract JSON from response
-            response_text = response.content[0].text.strip()
+            response_text = self.llm.complete(
+                system="You are a precise resume parser. Return only valid JSON.",
+                user=prompt,
+                max_tokens=8192,
+                temperature=0.0,
+            ).strip()
 
             # Remove markdown code blocks if present (more robust)
             if "```json" in response_text:

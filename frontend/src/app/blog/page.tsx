@@ -236,6 +236,18 @@ export default async function BlogPage() {
           </section>
         )}
 
+        {/* Full archive — every post gets a crawlable internal link */}
+        <section className="py-10">
+          <div className="container mx-auto px-4 max-w-6xl text-center">
+            <Link
+              href="/blog/page/1"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl border border-white/15 text-gray-200 hover:text-white hover:border-indigo-400 transition-colors"
+            >
+              Browse all articles →
+            </Link>
+          </div>
+        </section>
+
         {/* CTA */}
         <section className="py-16 relative overflow-hidden">
           <div className="absolute inset-0" style={{ background: 'linear-gradient(135deg, rgba(99,102,241,0.15) 0%, rgba(139,92,246,0.10) 50%, rgba(6,182,212,0.08) 100%)' }} />

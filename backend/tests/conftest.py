@@ -4,11 +4,37 @@ Pytest configuration and fixtures.
 This module provides shared fixtures for all test modules.
 """
 
+import os
+
+# ── Isolate tests from real external services (must run before app import) ──
+# Env vars override values from backend/.env in pydantic-settings.
+os.environ["RATE_LIMIT_ENABLED"] = "false"
+os.environ["RESEND_API_KEY"] = ""          # never send real emails from tests
+os.environ["ANTHROPIC_API_KEY"] = ""       # never hit paid LLMs from tests
+os.environ["GEMINI_API_KEY"] = ""
+os.environ["GROQ_API_KEY"] = ""
+os.environ["OPENROUTER_API_KEY"] = ""
+os.environ["LLM_ALLOW_PAID_FALLBACK"] = "false"
+os.environ["CRON_SECRET"] = "test-cron-secret"
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+from sqlalchemy.dialects.postgresql import JSONB, ARRAY
+from sqlalchemy.ext.compiler import compiles
+
+
+# Models use Postgres JSONB/ARRAY; render them as JSON on the SQLite test DB.
+@compiles(JSONB, "sqlite")
+def _jsonb_sqlite(element, compiler, **kw):
+    return "JSON"
+
+
+@compiles(ARRAY, "sqlite")
+def _array_sqlite(element, compiler, **kw):
+    return "JSON"
 
 from app.main import app
 from app.database import Base, get_db
@@ -239,3 +265,27 @@ def test_resume(db_session, test_user):
     db_session.commit()
     db_session.refresh(resume)
     return resume
+
+
+@pytest.fixture(autouse=True)
+def _reset_quota_and_cache():
+    """
+    Daily AI quotas and AI response caches live in Redis (or the in-memory
+    fallback) keyed by user id; every test's user is id=1, so counters leak
+    between tests and trigger 429s. Clear them before each test.
+    """
+    from app.services import redis_service as rs
+
+    if rs.redis_service is not None:  # initialised on app startup
+        rs.redis_service._fallback_cache.clear()
+    try:
+        import redis as sync_redis
+        from app.config import get_settings
+
+        r = sync_redis.from_url(get_settings().REDIS_URL, socket_connect_timeout=1)
+        for pattern in ("quota:*", "cache:ai:*"):
+            for key in r.scan_iter(pattern):
+                r.delete(key)
+    except Exception:
+        pass  # no local Redis — in-memory fallback already cleared
+    yield

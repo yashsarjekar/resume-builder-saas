@@ -96,11 +96,11 @@ function toPost(raw: ApiPost): BlogPost {
 // ── Public API functions ───────────────────────────────────────────────────
 
 /**
- * Fetch all published posts (up to 100).
+ * Fetch the latest published posts (API caps per_page at 50).
  * Used for JSON-LD schema on the blog index page.
  */
 export async function fetchAllPosts(): Promise<BlogPost[]> {
-  const data = await apiFetch<ApiListResponse>('/api/blog?per_page=100');
+  const data = await apiFetch<ApiListResponse>('/api/blog?per_page=50');
   return data?.posts.map(toPost) ?? [];
 }
 
@@ -156,12 +156,52 @@ export async function fetchSitemapData(): Promise<BlogSitemapEntry[]> {
 }
 
 /**
+ * Fetch one page of published posts (newest first) for the /blog/page/[n] archive.
+ * The archive guarantees every post has at least one crawlable internal link.
+ */
+export const ARCHIVE_PAGE_SIZE = 24;
+
+export async function fetchPostsPage(
+  page: number,
+): Promise<{ posts: BlogPost[]; total: number; totalPages: number }> {
+  const data = await apiFetch<ApiListResponse>(
+    `/api/blog?page=${page}&per_page=${ARCHIVE_PAGE_SIZE}`,
+  );
+  return {
+    posts: data?.posts.map(toPost) ?? [],
+    total: data?.total ?? 0,
+    totalPages: data?.total_pages ?? 0,
+  };
+}
+
+// Small stable hash so each post links to a different slice of its category
+function slugHash(slug: string): number {
+  let h = 0;
+  for (let i = 0; i < slug.length; i++) h = (h * 31 + slug.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+/**
  * Fetch related posts: same category, excluding the given slug (up to `limit`).
+ *
+ * Instead of always returning the newest posts (which left older posts with
+ * zero internal links), pick a page of the category deterministically from
+ * the slug hash so internal links are spread across the whole archive.
  */
 export async function fetchRelatedPosts(slug: string, category: string, limit = 3): Promise<BlogPost[]> {
-  const data = await apiFetch<ApiListResponse>(
-    `/api/blog?category=${encodeURIComponent(category)}&per_page=${limit + 1}`,
-  );
-  const posts = data?.posts.map(toPost) ?? [];
-  return posts.filter((p) => p.slug !== slug).slice(0, limit);
+  const perPage = limit + 1;
+  const cat = encodeURIComponent(category);
+  const first = await apiFetch<ApiListResponse>(`/api/blog?category=${cat}&per_page=${perPage}`);
+  if (!first) return [];
+  let posts = first.posts;
+  if (first.total_pages > 1) {
+    const page = (slugHash(slug) % first.total_pages) + 1;
+    if (page !== 1) {
+      const picked = await apiFetch<ApiListResponse>(
+        `/api/blog?category=${cat}&per_page=${perPage}&page=${page}`,
+      );
+      if (picked && picked.posts.length >= 2) posts = picked.posts;
+    }
+  }
+  return posts.map(toPost).filter((p) => p.slug !== slug).slice(0, limit);
 }

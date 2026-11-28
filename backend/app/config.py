@@ -26,8 +26,29 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 10080  # 7 days
 
-    # Claude AI Configuration
-    ANTHROPIC_API_KEY: str
+    # ── LLM providers (free-first; see app/services/llm_client.py) ──────────
+    # Free tiers: Gemini (aistudio.google.com/apikey), Groq (console.groq.com),
+    # OpenRouter ":free" models (openrouter.ai/keys). Set at least one.
+    GEMINI_API_KEY: Optional[str] = None
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_LONG_MODEL: Optional[str] = None          # defaults to GEMINI_MODEL
+    GEMINI_REASONING_EFFORT: Optional[str] = "none"  # stops thinking tokens truncating output
+    GROQ_API_KEY: Optional[str] = None
+    GROQ_MODEL: str = "llama-3.3-70b-versatile"
+    GROQ_LONG_MODEL: Optional[str] = None
+    OPENROUTER_API_KEY: Optional[str] = None
+    OPENROUTER_MODEL: str = "deepseek/deepseek-chat-v3.1:free"
+    OPENROUTER_LONG_MODEL: Optional[str] = None
+    LLM_PROVIDER_ORDER: str = "gemini,groq,openrouter"
+    LLM_LONG_PROVIDER_ORDER: Optional[str] = "gemini,openrouter,groq"  # blog posts
+    LLM_TIMEOUT_SECONDS: float = 120.0
+    # Paid Anthropic is only used if every free provider fails
+    LLM_ALLOW_PAID_FALLBACK: bool = True
+
+    # Claude AI Configuration (optional — paid fallback only)
+    ANTHROPIC_API_KEY: Optional[str] = None
+    ANTHROPIC_MODEL: str = "claude-haiku-4-5-20251001"
+    ANTHROPIC_LONG_MODEL: str = "claude-haiku-4-5-20251001"
 
     # Razorpay Configuration (India)
     RAZORPAY_KEY_ID: str

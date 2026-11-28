@@ -1,12 +1,14 @@
 """
-Automated blog generation service using Claude AI.
+Automated blog generation service (free LLMs first, see llm_client.py).
 
 Picks the highest-intent pending keywords from blog_keywords,
 generates full SEO-optimised HTML posts, and persists them to
 the blog_posts table.  Called once per day by the cron endpoint.
 
-When the keyword table is exhausted the service auto-seeds from
-GLOBAL_KEYWORD_BANK so it never runs dry.
+When the keyword table is exhausted the service first seeds from
+GLOBAL_KEYWORD_BANK, then asks the LLM for fresh long-tail keywords that
+don't overlap existing posts, and finally falls back to programmatic
+role x topic combinations — so it never silently runs dry again.
 """
 
 import json
@@ -16,19 +18,13 @@ import time
 from datetime import datetime
 from typing import Optional
 
-from anthropic import Anthropic, APIError, APITimeoutError, RateLimitError
 from sqlalchemy.orm import Session
-from tenacity import (
-    retry,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
 
 from app.config import get_settings
 from app.models.blog import BlogDailyReport, BlogKeyword, BlogPost
 from app.services.indexnow_service import indexnow_service
 from app.services.google_indexing_service import google_indexing_service
+from app.services.llm_client import LLMError, llm_client
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -348,11 +344,142 @@ def _auto_seed_keywords(db: Session) -> int:
     return inserted
 
 
+class DuplicateTopicError(ValueError):
+    """The generated slug already exists — keyword is marked used and skipped."""
+
+
+class LowQualityPostError(ValueError):
+    """Generated post too short / malformed — keyword stays pending for retry."""
+
+
+MIN_WORDS = 900
+
+# Programmatic fallback: role x topic patterns (used only if LLM keyword
+# generation fails). Keeps the pipeline alive even with no LLM available.
+FALLBACK_ROLES = [
+    "software engineer", "data analyst", "data scientist", "product manager",
+    "devops engineer", "frontend developer", "backend developer",
+    "full stack developer", "machine learning engineer", "cloud engineer",
+    "cybersecurity analyst", "QA engineer", "business analyst",
+    "UI UX designer", "project manager", "android developer", "iOS developer",
+    "data engineer", "site reliability engineer", "digital marketing manager",
+    "HR manager", "financial analyst", "sales executive", "customer success manager",
+    "nurse", "teacher", "accountant", "graphic designer", "content writer",
+    "mechanical engineer", "civil engineer", "operations manager",
+]
+FALLBACK_PATTERNS = [
+    ("{role} resume summary examples", "resume-tips"),
+    ("{role} resume skills list", "resume-tips"),
+    ("{role} resume bullet points with metrics", "resume-tips"),
+    ("{role} cover letter example", "resume-tips"),
+    ("{role} interview questions and answers", "interview-prep"),
+    ("{role} behavioral interview questions", "interview-prep"),
+    ("how to become a {role} career roadmap", "career-advice"),
+    ("{role} salary negotiation tips", "career-advice"),
+]
+
+
+def _existing_topics(db: Session) -> tuple[set[str], set[str]]:
+    kws   = {k.lower().strip() for (k,) in db.query(BlogKeyword.keyword).all()}
+    slugs = {s for (s,) in db.query(BlogPost.slug).all()}
+    return kws, slugs
+
+
+def _add_keywords(db: Session, rows: list[tuple[str, str, int]]) -> int:
+    """Insert (keyword, category, intent) rows that don't collide with existing keywords/slugs."""
+    kws, slugs = _existing_topics(db)
+    inserted = 0
+    for keyword, category, intent in rows:
+        k = (keyword or "").strip()
+        if len(k) < 8 or len(k) > 120:
+            continue
+        if k.lower() in kws or _slugify(k) in slugs:
+            continue
+        if category not in VALID_CATEGORIES:
+            category = _infer_category(k, category)
+        db.add(BlogKeyword(
+            keyword=k,
+            category=category,
+            search_volume=0,
+            competition="low",
+            buyer_intent=max(1, min(10, int(intent or 7))),
+            status="pending",
+        ))
+        kws.add(k.lower())
+        inserted += 1
+    db.commit()
+    return inserted
+
+
+def _generate_keywords_with_llm(db: Session, count: int = 30) -> int:
+    """Ask the LLM for fresh long-tail keywords that avoid already-covered topics."""
+    recent = [
+        k for (k,) in db.query(BlogKeyword.keyword)
+        .order_by(BlogKeyword.id.desc()).limit(250).all()
+    ]
+    year = datetime.utcnow().year
+    system = (
+        "You are an SEO strategist for an AI resume builder SaaS. "
+        "Return ONLY a JSON array, no prose, no markdown fences."
+    )
+    user = (
+        f"Suggest {count} NEW long-tail blog keywords (current year: {year}) for job seekers "
+        "worldwide (US, UK, Canada, Australia, India). Mix: ~40% resume-tips, "
+        "~30% interview-prep, ~30% career-advice. Prefer specific, low-competition, "
+        "question-style queries real people type into Google. Each must be a clearly "
+        "DIFFERENT topic from these already-covered keywords (no rephrasings):\n"
+        + "\n".join(f"- {k}" for k in recent)
+        + '\n\nFormat: [{"keyword": "...", "category": "resume-tips|interview-prep|career-advice", '
+        '"buyer_intent": 1-10}]'
+    )
+    raw = llm_client.complete(system, user, max_tokens=4000, temperature=0.9)
+    m = re.search(r"\[.*\]", raw, re.DOTALL)
+    if not m:
+        raise LLMError(f"keyword generation returned no JSON array: {raw[:200]}")
+    items = json.loads(m.group(0))
+    rows = [
+        (i.get("keyword", ""), i.get("category", ""), i.get("buyer_intent", 7))
+        for i in items if isinstance(i, dict)
+    ]
+    inserted = _add_keywords(db, rows)
+    logger.info(f"LLM keyword generation inserted {inserted}/{len(rows)} new keywords")
+    return inserted
+
+
+def _generate_keywords_programmatic(db: Session) -> int:
+    rows = [
+        (pattern.format(role=role), cat, 7)
+        for pattern, cat in FALLBACK_PATTERNS
+        for role in FALLBACK_ROLES
+    ]
+    inserted = _add_keywords(db, rows)
+    logger.info(f"Programmatic keyword fallback inserted {inserted} keywords")
+    return inserted
+
+
+def replenish_keywords(db: Session) -> dict:
+    """Static bank → LLM-generated → programmatic. Returns counts per source."""
+    result = {"static": _auto_seed_keywords(db), "llm": 0, "programmatic": 0, "errors": []}
+    if result["static"] == 0:
+        try:
+            result["llm"] = _generate_keywords_with_llm(db)
+        except Exception as exc:  # noqa: BLE001
+            db.rollback()
+            result["errors"].append(f"LLM keyword generation failed: {exc}")
+            logger.warning(result["errors"][-1])
+    if result["static"] == 0 and result["llm"] == 0:
+        result["programmatic"] = _generate_keywords_programmatic(db)
+    return result
+
+
 # ── Claude prompt ──────────────────────────────────────────────────────────
 
 CONTENT_DELIMITER = "===HTML_CONTENT==="
 
 SYSTEM_PROMPT = f"""\
+The current year is {datetime.utcnow().year}. Never reference earlier years as \
+"this year" or put an old year in the title.
+
 You are an expert career coach and SEO content writer with deep knowledge of \
 the global job market — covering the US, UK, Canada, Australia, Europe, and \
 India.  You write comprehensive, actionable blog posts for an international \
@@ -436,16 +563,11 @@ HTML content rules (after the {delimiter} line):
 class BlogGeneratorService:
 
     def __init__(self) -> None:
-        self.client     = Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-        self.model      = "claude-sonnet-4-6"
-        self.max_tokens = 8000
+        self.client     = llm_client
+        self.max_tokens = 12000
 
-    @retry(
-        retry=retry_if_exception_type((APITimeoutError, RateLimitError)),
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=2, min=5, max=30),
-    )
     def _call_claude(self, keyword: str, category: str, lsi: list[str]) -> dict:
+        """Generate one post via the free-first LLM chain (name kept for compatibility)."""
         user_prompt = USER_PROMPT_TEMPLATE.format(
             keyword=keyword,
             category=category,
@@ -453,16 +575,13 @@ class BlogGeneratorService:
         )
 
         t0 = time.time()
-        resp = self.client.messages.create(
-            model=self.model,
-            max_tokens=self.max_tokens,
+        raw = self.client.complete(
             system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user_prompt}],
-        )
-        elapsed = time.time() - t0
-        logger.info(f"Claude blog generation for '{keyword}' took {elapsed:.1f}s")
-
-        raw = resp.content[0].text.strip()
+            user=user_prompt,
+            max_tokens=self.max_tokens,
+            task="long",
+        ).strip()
+        logger.info(f"LLM blog generation for '{keyword}' took {time.time() - t0:.1f}s")
 
         if CONTENT_DELIMITER in raw:
             parts = raw.split(CONTENT_DELIMITER, 1)
@@ -477,23 +596,27 @@ class BlogGeneratorService:
             meta_raw = re.sub(r"^```[a-z]*\n?", "", meta_raw)
             meta_raw = meta_raw.rstrip("`").strip()
 
+        # Decode the metadata object starting at the first "{" — tolerates a
+        # preface line and (when the delimiter is missing) trailing HTML.
+        brace = meta_raw.find("{")
+        if brace == -1:
+            raise json.JSONDecodeError("no JSON object found", meta_raw[:300], 0)
         try:
-            data = json.loads(meta_raw)
+            data, end_idx = json.JSONDecoder().raw_decode(meta_raw[brace:])
         except json.JSONDecodeError:
-            m = re.search(r"(\{[^{}]*\})", meta_raw, re.DOTALL)
-            if m:
-                data = json.loads(m.group(1))
-            else:
-                logger.error(
-                    f"Failed to parse metadata JSON for '{keyword}'. "
-                    f"Raw (first 300 chars): {meta_raw[:300]}"
-                )
-                raise
+            logger.error(
+                f"Failed to parse metadata JSON for '{keyword}'. "
+                f"Raw (first 300 chars): {meta_raw[:300]}"
+            )
+            raise
+        if not isinstance(data, dict):
+            raise json.JSONDecodeError("metadata is not an object", meta_raw[:300], 0)
+        if not html_content:
+            html_content = meta_raw[brace + end_idx:].strip()
 
-        if not html_content and "data" in locals():
-            json_end = meta_raw.rfind("}")
-            if json_end != -1:
-                html_content = meta_raw[json_end + 1:].strip()
+        # Strip ```html fences some models wrap around the article
+        html_content = re.sub(r"^```[a-zA-Z]*\s*", "", html_content.strip())
+        html_content = re.sub(r"\s*```\s*$", "", html_content)
 
         data["content"] = html_content
         return data
@@ -520,9 +643,13 @@ class BlogGeneratorService:
             logger.warning(
                 f"Slug '{slug}' already exists for keyword '{kw.keyword}' — skipping to avoid duplicate"
             )
-            raise ValueError(f"duplicate slug: {slug}")
+            raise DuplicateTopicError(f"duplicate slug: {slug}")
 
         content: str      = data["content"]
+        if not data.get("title") or _count_words(content) < MIN_WORDS:
+            raise LowQualityPostError(
+                f"post too short ({_count_words(content)} words) or missing title"
+            )
         tags: list[str]   = data.get("tags", [kw.keyword])[:8]
         lsi_kw: list[str] = data.get("lsi_keywords", [])[:10]
 
@@ -591,13 +718,17 @@ class BlogGeneratorService:
         keywords = _pick_diverse_keywords(db, count)
 
         # ── Auto-seed when keyword bank is exhausted ──────────────────────
-        if not keywords:
-            logger.warning("No pending keywords found — auto-seeding global keyword bank")
-            seeded = _auto_seed_keywords(db)
-            if seeded > 0:
-                keywords = _pick_diverse_keywords(db, count)
+        if len(keywords) < count:
+            logger.warning(
+                f"Only {len(keywords)} pending keywords — replenishing keyword bank"
+            )
+            rep = replenish_keywords(db)
+            report.errors = list(report.errors or []) + rep["errors"]
+            keywords = _pick_diverse_keywords(db, count)
             if not keywords:
-                logger.error("Auto-seed produced 0 new keywords — all entries already exist and are used")
+                msg = "Keyword bank exhausted and replenishment produced 0 keywords"
+                logger.error(msg)
+                report.errors = list(report.errors or []) + [msg]
                 db.commit()
                 return report
 
@@ -617,16 +748,21 @@ class BlogGeneratorService:
                 report.blogs_published += 1
                 keywords_used.append(kw.keyword)
                 generated.append(post)
-            except ValueError as exc:
-                # Duplicate slug — silently skip, keyword already marked used
+            except DuplicateTopicError as exc:
+                # Duplicate slug — skip, keyword already marked used
                 logger.info(f"Skipped duplicate topic for '{kw.keyword}': {exc}")
+            except LowQualityPostError as exc:
+                msg = f"Low-quality output for '{kw.keyword}' (will retry next run): {exc}"
+                logger.warning(msg)
+                errors.append(msg)
             except json.JSONDecodeError as exc:
                 msg = f"JSON parse error for '{kw.keyword}': {exc}"
                 logger.error(msg)
                 errors.append(msg)
                 kw.status = "skipped"
-            except (APIError, APITimeoutError, RateLimitError) as exc:
-                msg = f"Claude API error for '{kw.keyword}': {exc}"
+            except LLMError as exc:
+                # Transient (rate limits / quota) — keyword stays pending
+                msg = f"LLM error for '{kw.keyword}': {exc}"
                 logger.error(msg)
                 errors.append(msg)
             except Exception as exc:
@@ -640,6 +776,12 @@ class BlogGeneratorService:
         report.total_blogs_published = db.query(BlogPost).filter(
             BlogPost.status == "published"
         ).count()
+
+        if not generated:
+            errors.append(
+                f"0 posts generated from {len(keywords)} keyword(s) — check LLM keys/quota"
+            )
+            report.errors = errors
 
         db.commit()
         logger.info(f"Committed {len(generated)} post(s) to DB")

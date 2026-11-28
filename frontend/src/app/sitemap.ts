@@ -1,6 +1,6 @@
 import { MetadataRoute } from 'next';
 import { getAllJobSlugs, getAllCompanySlugs } from '@/data/jobs';
-import { fetchSitemapData } from '@/lib/blog-api';
+import { fetchSitemapData, ARCHIVE_PAGE_SIZE } from '@/lib/blog-api';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = 'https://resumebuilder.pulsestack.in';
@@ -19,18 +19,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lastModified: new Date('2026-06-14'),
       changeFrequency: 'weekly',
       priority: 0.9,
-    },
-    {
-      url: `${baseUrl}/login`,
-      lastModified: new Date('2025-12-01'),
-      changeFrequency: 'monthly',
-      priority: 0.5,
-    },
-    {
-      url: `${baseUrl}/signup`,
-      lastModified: new Date('2025-12-01'),
-      changeFrequency: 'monthly',
-      priority: 0.5,
     },
     {
       url: `${baseUrl}/privacy`,
@@ -125,5 +113,18 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // Return sitemap without blog posts rather than failing entirely
   }
 
-  return [...staticPages, ...jobPages, ...companyPages, ...blogPages];
+  // Blog index + archive pages change whenever a post is published
+  const latestPost = blogPages[0]?.lastModified ?? new Date('2026-06-14');
+  for (const p of staticPages) {
+    if (p.url === `${baseUrl}/blog`) p.lastModified = latestPost;
+  }
+  const archivePageCount = Math.ceil(blogPages.length / ARCHIVE_PAGE_SIZE);
+  const archivePages: MetadataRoute.Sitemap = Array.from({ length: archivePageCount }, (_, i) => ({
+    url: `${baseUrl}/blog/page/${i + 1}`,
+    lastModified: i === 0 ? latestPost : new Date('2026-06-14'),
+    changeFrequency: 'weekly' as const,
+    priority: 0.5,
+  }));
+
+  return [...staticPages, ...jobPages, ...companyPages, ...blogPages, ...archivePages];
 }

@@ -18,17 +18,15 @@ class TestEmailService:
         """Set up test fixtures."""
         # Create email service instance with test config
         self.email_service = EmailService()
+        # Service uses Resend's HTTP API; give it a dummy key (send is mocked)
+        self.email_service.resend_api_key = "re_test_dummy"
+        self.email_service.enabled = True
         self.test_email = "test@example.com"
         self.test_name = "Test User"
 
-    @patch('smtplib.SMTP')
+    @patch('app.services.email_service.resend.Emails.send', return_value={'id': 'email_test_123'})
     def test_send_email_success(self, mock_smtp):
         """Test successful email sending."""
-        # Mock SMTP server
-        mock_server = MagicMock()
-        mock_smtp.return_value.__enter__.return_value = mock_server
-
-        # Send email
         result = self.email_service.send_email(
             to_email=self.test_email,
             subject="Test Email",
@@ -36,10 +34,11 @@ class TestEmailService:
             text_content="Test content"
         )
 
-        # Verify
         assert result is True
-        mock_server.starttls.assert_called_once()
-        mock_server.sendmail.assert_called_once()
+        mock_smtp.assert_called_once()
+        params = mock_smtp.call_args[0][0]
+        assert params["to"] == [self.test_email]
+        assert params["text"] == "Test content"
 
     def test_send_email_disabled(self):
         """Test email sending when service is disabled."""
@@ -60,7 +59,7 @@ class TestEmailService:
         # Restore original setting
         self.email_service.enabled = original_enabled
 
-    @patch('smtplib.SMTP')
+    @patch('app.services.email_service.resend.Emails.send', return_value={'id': 'email_test_123'})
     def test_send_email_smtp_failure(self, mock_smtp):
         """Test email sending with SMTP failure."""
         # Mock SMTP to raise exception
@@ -289,19 +288,13 @@ class TestEmailService:
     def test_email_service_configuration(self):
         """Test email service configuration from environment."""
         # Verify configuration is loaded
-        assert self.email_service.smtp_host is not None
-        assert self.email_service.smtp_port > 0
+        assert self.email_service.resend_api_key
         assert self.email_service.from_email is not None
         assert self.email_service.from_name is not None
 
-    @patch('smtplib.SMTP')
+    @patch('app.services.email_service.resend.Emails.send', return_value={'id': 'email_test_123'})
     def test_send_email_with_cc_bcc(self, mock_smtp):
         """Test email sending with CC and BCC recipients."""
-        # Mock SMTP server
-        mock_server = MagicMock()
-        mock_smtp.return_value.__enter__.return_value = mock_server
-
-        # Send email with CC and BCC
         result = self.email_service.send_email(
             to_email=self.test_email,
             subject="Test Email",
@@ -310,9 +303,10 @@ class TestEmailService:
             bcc=["bcc@example.com"]
         )
 
-        # Verify
         assert result is True
-        mock_server.sendmail.assert_called_once()
+        params = mock_smtp.call_args[0][0]
+        assert params["cc"] == ["cc@example.com"]
+        assert params["bcc"] == ["bcc@example.com"]
 
     def test_singleton_instance(self):
         """Test that email_service is a singleton instance."""
@@ -325,15 +319,12 @@ class TestEmailIntegration:
     """Integration tests for email service."""
 
     @pytest.mark.integration
-    @patch('smtplib.SMTP')
+    @patch('app.services.email_service.resend.Emails.send', return_value={'id': 'email_test_123'})
     def test_full_email_flow(self, mock_smtp):
         """Test complete email sending flow."""
-        # Mock SMTP server
-        mock_server = MagicMock()
-        mock_smtp.return_value.__enter__.return_value = mock_server
-
-        # Create service and send email
         service = EmailService()
+        service.resend_api_key = "re_test_dummy"
+        service.enabled = True
         result = service.send_welcome_email(
             user_email="integration@test.com",
             user_name="Integration Test User"

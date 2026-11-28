@@ -11,13 +11,7 @@ import hashlib
 import logging
 import time
 from typing import Dict, Any, List, Optional, Tuple
-from anthropic import Anthropic, APIError, APITimeoutError, RateLimitError
-from tenacity import (
-    retry,
-    stop_after_attempt,
-    wait_exponential,
-    retry_if_exception_type
-)
+from app.services.llm_client import llm_client
 
 from app.config import get_settings
 from app.schemas.ai import (
@@ -32,8 +26,6 @@ from app.schemas.ai import (
 settings = get_settings()
 logger = logging.getLogger(__name__)
 
-# Initialize Anthropic client
-anthropic_client = Anthropic(api_key=settings.ANTHROPIC_API_KEY)
 
 
 class ClaudeService:
@@ -46,9 +38,8 @@ class ClaudeService:
 
     def __init__(self):
         """Initialize Claude service."""
-        self.client = anthropic_client
-        self.model = "claude-sonnet-4-5-20250929"  # Claude 4.5 Sonnet - Latest & Best
-        self.max_tokens = 8192  # Increased for Claude 4.5
+        self.client = llm_client  # free-first provider chain (Gemini/Groq/OpenRouter)
+        self.max_tokens = 8192
 
     @staticmethod
     def _clean_json_response(response_text: str) -> str:
@@ -92,7 +83,7 @@ class ClaudeService:
         return hashlib.md5(cache_data.encode()).hexdigest()
 
     @staticmethod
-    async def _get_cached_response(cache_key: str) -> Optional[Any]:
+    async def _get_cached_response(cache_key: str, model_cls: Any = None) -> Optional[Any]:
         """
         Retrieve cached response from Redis.
 
@@ -106,7 +97,11 @@ class ClaudeService:
             from app.services.redis_service import get_redis_service
             redis = get_redis_service()
             key = f"cache:ai:{cache_key}"
-            return await redis.get(key)
+            cached = await redis.get(key)
+            # Redis stores plain JSON; rebuild the pydantic model callers expect
+            if cached is not None and model_cls is not None and isinstance(cached, dict):
+                return model_cls(**cached)
+            return cached
         except Exception as e:
             logger.warning(f"Cache get failed: {e}")
             return None
@@ -125,59 +120,29 @@ class ClaudeService:
             from app.services.redis_service import get_redis_service
             redis = get_redis_service()
             key = f"cache:ai:{cache_key}"
+            # Pydantic models aren't JSON serializable — store a plain dict
+            if hasattr(response, "model_dump"):
+                response = response.model_dump(mode="json")
             await redis.set(key, response, ttl)
         except Exception as e:
             logger.warning(f"Cache set failed: {e}")
 
-    @retry(
-        retry=retry_if_exception_type((APITimeoutError, RateLimitError)),
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=2, max=10)
-    )
     def _call_claude(self, system_prompt: str, user_prompt: str) -> str:
         """
-        Call Claude API with retry logic.
+        Call the LLM (free providers first, paid Claude only as last resort).
 
-        Args:
-            system_prompt: System instructions
-            user_prompt: User message
-
-        Returns:
-            str: Claude's response text
-
-        Raises:
-            APIError: If API call fails after retries
+        Name kept for backwards compatibility with existing callers.
+        Raises LLMError if every provider fails.
         """
-        try:
-            start_time = time.time()
-
-            response = self.client.messages.create(
-                model=self.model,
-                max_tokens=self.max_tokens,
-                system=system_prompt,
-                messages=[
-                    {"role": "user", "content": user_prompt}
-                ]
-            )
-
-            elapsed_time = time.time() - start_time
-            logger.info(f"Claude API call completed in {elapsed_time:.2f}s")
-
-            # Extract text from response
-            return response.content[0].text
-
-        except APITimeoutError as e:
-            logger.warning(f"Claude API timeout: {str(e)}")
-            raise
-        except RateLimitError as e:
-            logger.warning(f"Claude API rate limit: {str(e)}")
-            raise
-        except APIError as e:
-            logger.error(f"Claude API error: {str(e)}")
-            raise
-        except Exception as e:
-            logger.error(f"Unexpected error calling Claude: {str(e)}")
-            raise
+        start_time = time.time()
+        text = self.client.complete(
+            system=system_prompt,
+            user=user_prompt,
+            max_tokens=self.max_tokens,
+            temperature=0.3,
+        )
+        logger.info(f"LLM call completed in {time.time() - start_time:.2f}s")
+        return text
 
     async def analyze_ats_score(
         self,
@@ -200,7 +165,7 @@ class ClaudeService:
             resume=resume_content,
             job_desc=job_description
         )
-        cached = await self._get_cached_response(cache_key)
+        cached = await self._get_cached_response(cache_key, ATSAnalysisResponse)
         if cached:
             logger.info("Returning cached ATS analysis")
             return cached
@@ -376,7 +341,7 @@ SPECIAL CONSIDERATIONS:
             job_desc=job_description,
             level=optimization_level
         )
-        cached = await self._get_cached_response(cache_key)
+        cached = await self._get_cached_response(cache_key, ResumeOptimizationResponse)
         if cached:
             logger.info("Returning cached resume optimization")
             return cached
@@ -630,7 +595,7 @@ Optimization Level Guidance: {optimization_guidelines[optimization_level_num]}""
             job_desc=job_description,
             max_kw=max_keywords
         )
-        cached = await self._get_cached_response(cache_key)
+        cached = await self._get_cached_response(cache_key, KeywordExtractionResponse)
         if cached:
             logger.info("Returning cached keyword extraction")
             return cached
@@ -709,7 +674,7 @@ Focus on:
             company=company_name,
             tone=tone
         )
-        cached = await self._get_cached_response(cache_key)
+        cached = await self._get_cached_response(cache_key, CoverLetterResponse)
         if cached:
             logger.info("Returning cached cover letter")
             return cached
@@ -786,7 +751,7 @@ Requirements:
             role=target_role,
             industry=industry or ""
         )
-        cached = await self._get_cached_response(cache_key)
+        cached = await self._get_cached_response(cache_key, LinkedInOptimizationResponse)
         if cached:
             logger.info("Returning cached LinkedIn optimization")
             return cached

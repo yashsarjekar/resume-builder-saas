@@ -6,6 +6,9 @@ order creation, payment verification, subscription management, and webhooks.
 """
 
 import pytest
+from app.config import get_settings
+
+settings = get_settings()
 from fastapi import status
 from unittest.mock import patch, MagicMock
 from datetime import datetime, timedelta
@@ -53,28 +56,29 @@ class TestRazorpayService:
 
         # Check starter plan
         starter = next(p for p in pricing.plans if p.plan == "starter")
-        assert starter.monthly_price == 299
+        # Prices come from razorpay_service.PRICING (Starter ₹50/mo since 3df2d54)
+        assert starter.monthly_price == 50
         assert starter.quarterly_price == 799
         assert starter.half_yearly_price == 1499
         assert starter.yearly_price == 2799
-        assert starter.resume_limit == 10
-        assert starter.ats_analysis_limit == 20
+        assert starter.resume_limit == settings.STARTER_RESUME_LIMIT
+        assert starter.ats_analysis_limit == settings.STARTER_ATS_ANALYSIS_LIMIT
         assert not starter.is_popular
 
         # Check pro plan
         pro = next(p for p in pricing.plans if p.plan == "pro")
-        assert pro.monthly_price == 599
+        assert pro.monthly_price == 100
         assert pro.is_popular
 
     def test_calculate_amount_valid(self, razorpay_service):
         """Test amount calculation for valid plan and duration."""
         # Starter monthly
         amount = razorpay_service.calculate_amount("starter", 1)
-        assert amount == 29900  # Rs. 299 in paise
+        assert amount == 5000  # Rs. 50 in paise
 
         # Pro yearly
         amount = razorpay_service.calculate_amount("pro", 12)
-        assert amount == 559900  # Rs. 5599 in paise
+        assert amount == 899900  # Rs. 8999 in paise
 
     def test_calculate_amount_invalid_plan(self, razorpay_service):
         """Test amount calculation with invalid plan."""
@@ -90,13 +94,13 @@ class TestRazorpayService:
         """Test getting plan limits."""
         # FREE plan
         limits = razorpay_service.get_plan_limits("FREE")
-        assert limits["resume_limit"] == 3
-        assert limits["ats_analysis_limit"] == 5
+        assert limits["resume_limit"] == settings.FREE_RESUME_LIMIT
+        assert limits["ats_analysis_limit"] == settings.FREE_ATS_ANALYSIS_LIMIT
 
         # Starter plan
         limits = razorpay_service.get_plan_limits("starter")
-        assert limits["resume_limit"] == 10
-        assert limits["ats_analysis_limit"] == 20
+        assert limits["resume_limit"] == razorpay_service.PLAN_FEATURES["starter"]["resume_limit"]
+        assert limits["ats_analysis_limit"] == razorpay_service.PLAN_FEATURES["starter"]["ats_analysis_limit"]
 
         # Pro plan
         limits = razorpay_service.get_plan_limits("pro")
@@ -168,7 +172,7 @@ class TestCreateOrder:
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
         assert data["order_id"] == "order_test123"
-        assert data["amount"] == 29900
+        assert data["amount"] == 5000
         assert data["currency"] == "INR"
         assert data["plan"] == "starter"
         assert data["duration_months"] == 1
@@ -471,8 +475,8 @@ class TestSubscriptionDetails:
         assert data["subscription_type"].upper() == "FREE"
         assert data["is_active"] is True
         assert data["days_remaining"] is None
-        assert data["resume_limit"] == 3
-        assert data["ats_analysis_limit"] == 5
+        assert data["resume_limit"] == settings.FREE_RESUME_LIMIT
+        assert data["ats_analysis_limit"] == settings.FREE_ATS_ANALYSIS_LIMIT
 
     def test_get_subscription_active_paid(
         self,

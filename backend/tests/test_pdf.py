@@ -292,8 +292,9 @@ class TestDownloadResumePDF:
             headers=auth_headers
         )
 
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert "not available" in response.json()["detail"].lower()
+        # Falls back to the original content instead of erroring (intended behaviour)
+        assert response.status_code == status.HTTP_200_OK
+        assert response.headers["content-type"] == "application/pdf"
 
     def test_download_resume_template_override(
         self,
@@ -446,19 +447,44 @@ class TestPDFIntegration:
             optimized_data['summary'] = "OPTIMIZED: " + optimized_data['summary']
 
             mock_optimize.return_value = ResumeOptimizationResponse(
+                optimization_possible=True,
+                role_compatibility={
+                    "job_role": "Python Developer", "resume_role": "Full Stack Developer",
+                    "match_level": "DIRECT", "suitable_for_optimization": True,
+                },
                 optimized_content=optimized_data,
-                changes_made=["Enhanced summary", "Added keywords"],
-                summary="Resume optimized for ATS",
-                ats_score_improvement=15
+                changes_made={
+                    "formatting_fixes": [], "keyword_additions": ["Django"],
+                    "rewording_improvements": ["Enhanced summary"],
+                    "quantification_additions": [], "reordering": [], "section_additions": [],
+                },
+                keywords_added={"from_job_description": ["Django"], "justification": "In JD"},
+                estimated_ats_improvement={
+                    "before_score": 70, "after_score": 85, "improvement": 15, "confidence": "MEDIUM",
+                },
+                optimization_summary="Resume optimized for ATS",
+                warnings=[],
+                authenticity_verification={
+                    "all_companies_unchanged": True, "all_dates_unchanged": True,
+                    "no_fabricated_skills": True, "no_invented_projects": True,
+                },
             )
 
             mock_analyze.return_value = ATSAnalysisResponse(
-                ats_score=85,
+                overall_ats_score=85,
                 category="Excellent",
-                strengths=["Strong keywords", "Good structure"],
+                dimension_scores={"role_alignment": 85, "technical_compatibility": 85,
+                                  "content_match": 85, "experience_quality": 85},
+                role_analysis={"job_role_type": "Dev", "resume_role_type": "Dev",
+                               "match_level": "DIRECT", "explanation": "match"},
+                technical_issues=[],
+                keyword_analysis={"matched_keywords": ["Python"], "missing_critical_keywords": [],
+                                  "missing_recommended_keywords": [], "keyword_density": "OPTIMAL"},
+                strengths=[{"category": "Keywords", "detail": "Strong keywords"}],
                 weaknesses=[],
-                missing_keywords=[],
-                suggestions=[]
+                actionable_suggestions=[],
+                missing_elements={"required_skills": [], "required_qualifications": [],
+                                  "recommended_additions": []},
             )
 
             optimize_response = client.post(
