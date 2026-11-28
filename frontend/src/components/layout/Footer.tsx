@@ -17,7 +17,7 @@ export default function Footer() {
               <span className="text-lg font-bold text-white">Resume Builder <span className="text-indigo-400">AI</span></span>
             </Link>
             <p className="text-gray-500 text-sm leading-relaxed max-w-xs mb-5">
-              AI-powered resume builder that beats ATS systems and gets you more interviews. Trusted by 12,000+ professionals.
+              AI-powered resume builder: check your resume against any job, fix missing keywords, and apply with confidence.
             </p>
             {/* Social icons */}
             <div className="flex items-center gap-3">

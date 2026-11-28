@@ -36,9 +36,10 @@ export default function AnimatedStats() {
       <div className="container mx-auto px-4 max-w-4xl">
         <div className="grid grid-cols-3 gap-6 text-center">
           {[
-            { value: 12000, suffix: '+', label: 'Resumes Built' },
-            { value: 85, suffix: '%', label: 'Interview Rate' },
-            { value: 94, suffix: '%', label: 'Avg ATS Score' },
+            // Only verifiable facts — no invented user counts or outcomes
+            { value: 60, suffix: 's', label: 'To your first ATS score' },
+            { value: 200, suffix: '+', label: 'Free career guides' },
+            { value: 0, suffix: '', label: 'Credit card needed (₹0 to start)' },
           ].map((stat) => (
             <div key={stat.label}>
               <div className="text-3xl sm:text-4xl font-black gradient-text counter-value mb-1">

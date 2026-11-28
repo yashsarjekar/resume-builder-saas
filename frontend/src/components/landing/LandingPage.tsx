@@ -2,7 +2,6 @@ import Link from 'next/link';
 import ScrollRevealInit from './ScrollRevealInit';
 import ResumeMockupClient from './ResumeMockupClient';
 import AnimatedStats from './AnimatedStats';
-import TestimonialsSection from './TestimonialsSection';
 
 /* ─── Main LandingPage ───────────────────────────────────────────────── */
 export default function LandingPage() {
@@ -41,33 +40,16 @@ export default function LandingPage() {
                 AI-powered resume builder that optimizes for ATS systems, matches you to jobs, and writes tailored cover letters all in minutes.
               </p>
 
-              {/* Social proof row */}
-              <div className="flex items-center gap-4 mb-10">
-                <div className="flex -space-x-2">
-                  {[
-                    'https://i.pravatar.cc/150?img=47',
-                    'https://i.pravatar.cc/150?img=32',
-                    'https://i.pravatar.cc/150?img=11',
-                    'https://i.pravatar.cc/150?img=68',
-                    'https://i.pravatar.cc/150?img=26',
-                  ].map((src, i) => (
-                    <img
-                      key={i}
-                      src={src}
-                      alt="user"
-                      width={32}
-                      height={32}
-                      className="w-8 h-8 rounded-full border-2 border-[#050816] object-cover"
-                    />
-                  ))}
-                </div>
-                <div>
-                  <div className="flex items-center gap-1 text-amber-400 text-sm">
-                    {'★★★★★'.split('').map((s, i) => <span key={i}>{s}</span>)}
-                    <span className="text-gray-400 ml-1">4.9/5</span>
-                  </div>
-                  <p className="text-xs text-gray-500">Trusted by 12,000+ professionals</p>
-                </div>
+              {/* Trust row — only claims we can stand behind */}
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mb-10 text-sm text-gray-400">
+                {['Free ATS check in 60 seconds', 'No credit card needed', 'Made in India 🇮🇳'].map((t) => (
+                  <span key={t} className="flex items-center gap-1.5">
+                    <svg className="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                    </svg>
+                    {t}
+                  </span>
+                ))}
               </div>
 
               {/* CTAs */}
@@ -84,47 +66,18 @@ export default function LandingPage() {
               </div>
               <p className="text-xs text-gray-600">No credit card required · Free forever plan available</p>
 
-              {/* Hired at */}
+              {/* How it works — replaces unverified "hired at" company logos */}
               <div className="mt-10 pt-8 border-t border-white/5">
                 <p className="mb-4" style={{ fontSize: '12px', color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
-                  Professionals hired at
+                  How it works
                 </p>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
-                  {[
-                    { name: 'Google',   icon: 'google' },
-                    { name: 'Amazon',   icon: null },
-                    { name: 'Flipkart', icon: null },
-                    { name: 'Razorpay', icon: 'razorpay' },
-                    { name: 'Infosys',  icon: null },
-                    { name: 'TCS',      icon: null },
-                    { name: 'Zepto',    icon: null },
-                  ].map(({ name, icon }) => (
-                    <div
-                      key={name}
-                      className="group flex items-center gap-2 cursor-default transition-all duration-200 hover:scale-105"
-                      style={{
-                        background: 'rgba(255,255,255,0.07)',
-                        border: '1px solid rgba(255,255,255,0.12)',
-                        borderRadius: '20px',
-                        padding: '6px 18px',
-                      }}
-                    >
-                      {icon ? (
-                        <img
-                          src={`https://cdn.simpleicons.org/${icon}/ffffff`}
-                          alt={name}
-                          height={16}
-                          width={16}
-                          className="opacity-50 group-hover:opacity-90 transition-opacity duration-200"
-                          style={{ height: '16px', width: '16px', objectFit: 'contain', filter: 'grayscale(1) brightness(2)' }}
-                        />
-                      ) : null}
-                      <span style={{ fontSize: '13px', fontWeight: 500, color: 'rgba(255,255,255,0.6)', letterSpacing: '0.02em' }}>
-                        {name}
-                      </span>
-                    </div>
+                <ol className="flex flex-wrap gap-3 text-sm text-gray-300">
+                  {['Upload your resume', 'Paste a job description', 'See your score + missing keywords'].map((step, i) => (
+                    <li key={step} className="flex items-center gap-2 rounded-full px-4 py-1.5" style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.12)' }}>
+                      <span className="text-indigo-300 font-bold">{i + 1}</span> {step}
+                    </li>
                   ))}
-                </div>
+                </ol>
               </div>
             </div>
 
@@ -427,7 +380,6 @@ export default function LandingPage() {
       </section>
 
       {/* ═══ TESTIMONIALS ════════════════════════════════════════════════ */}
-      <TestimonialsSection />
 
 
       {/* ═══ FAQ ═════════════════════════════════════════════════════════ */}
@@ -503,7 +455,7 @@ export default function LandingPage() {
             <span className="shimmer-text">Dream Job?</span>
           </h2>
           <p className="text-gray-400 text-lg mb-8 max-w-xl mx-auto">
-            Join 12,000+ professionals who built ATS-winning resumes in under 10 minutes.
+            Check your resume against any job in 60 seconds — free, no credit card.
           </p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center mb-7">
             <Link href="/signup" className="btn-primary flex items-center justify-center gap-2 text-base px-8">
@@ -517,7 +469,7 @@ export default function LandingPage() {
             </Link>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '24px', flexWrap: 'wrap' }}>
-            {['No credit card required', 'Cancel anytime', 'ATS-Guaranteed'].map(t => (
+            {['No credit card required', 'No auto-renewal', 'Free ATS check'].map(t => (
               <span key={t} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'rgba(255,255,255,0.5)' }}>
                 <span style={{ color: '#10b981', fontWeight: 700 }}>✓</span> {t}
               </span>

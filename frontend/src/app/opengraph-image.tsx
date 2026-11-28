@@ -123,7 +123,7 @@ export default function OgImage() {
 
         {/* Pill badges */}
         <div style={{ display: 'flex', gap: '14px' }}>
-          {['12,000+ Users', 'ATS-Guaranteed', 'Free to Start'].map((label) => (
+          {['Free ATS Check', 'Score in 60 Seconds', 'Free to Start'].map((label) => (
             <div
               key={label}
               style={{
