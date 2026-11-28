@@ -77,7 +77,7 @@ class LLMClient:
                 api_key=s.GROQ_API_KEY,
                 model=s.GROQ_MODEL,
                 long_model=s.GROQ_LONG_MODEL or s.GROQ_MODEL,
-                max_output_tokens=8000,
+                max_output_tokens=16000,
                 extra_headers={},
             ),
             "openrouter": _Provider(
@@ -183,8 +183,12 @@ class LLMClient:
         }
         # Gemini 2.5 "thinking" tokens count against max_tokens and can
         # truncate the answer; disable/limit thinking when configured.
-        if p.name == "gemini" and self.settings.GEMINI_REASONING_EFFORT:
-            payload["reasoning_effort"] = self.settings.GEMINI_REASONING_EFFORT
+        effort = {
+            "gemini": self.settings.GEMINI_REASONING_EFFORT,
+            "groq": self.settings.GROQ_REASONING_EFFORT,
+        }.get(p.name)
+        if effort:
+            payload["reasoning_effort"] = effort
 
         headers = {
             "Authorization": f"Bearer {p.api_key}",

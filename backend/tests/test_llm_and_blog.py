@@ -32,7 +32,7 @@ def client_factory(monkeypatch):
             GEMINI_API_KEY="g-key", GROQ_API_KEY="q-key", OPENROUTER_API_KEY="o-key",
             ANTHROPIC_API_KEY="", LLM_ALLOW_PAID_FALLBACK=False,
             LLM_PROVIDER_ORDER="gemini,groq,openrouter",
-            LLM_LONG_PROVIDER_ORDER="gemini,openrouter,groq",
+            LLM_LONG_PROVIDER_ORDER="gemini,openrouter,groq",  # explicit for the long-order test
         )
         defaults.update(settings_overrides)
         for k, v in defaults.items():

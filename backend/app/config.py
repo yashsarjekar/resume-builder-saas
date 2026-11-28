@@ -34,13 +34,14 @@ class Settings(BaseSettings):
     GEMINI_LONG_MODEL: Optional[str] = None          # defaults to GEMINI_MODEL
     GEMINI_REASONING_EFFORT: Optional[str] = "none"  # stops thinking tokens truncating output
     GROQ_API_KEY: Optional[str] = None
-    GROQ_MODEL: str = "llama-3.3-70b-versatile"
+    GROQ_MODEL: str = "openai/gpt-oss-120b"            # llama-3.3-70b was retired
     GROQ_LONG_MODEL: Optional[str] = None
+    GROQ_REASONING_EFFORT: Optional[str] = "low"       # keeps reasoning tokens small
     OPENROUTER_API_KEY: Optional[str] = None
     OPENROUTER_MODEL: str = "deepseek/deepseek-chat-v3.1:free"
     OPENROUTER_LONG_MODEL: Optional[str] = None
     LLM_PROVIDER_ORDER: str = "gemini,groq,openrouter"
-    LLM_LONG_PROVIDER_ORDER: Optional[str] = "gemini,openrouter,groq"  # blog posts
+    LLM_LONG_PROVIDER_ORDER: Optional[str] = "gemini,groq,openrouter"  # blog posts
     LLM_TIMEOUT_SECONDS: float = 120.0
     # Paid Anthropic is only used if every free provider fails
     LLM_ALLOW_PAID_FALLBACK: bool = True
