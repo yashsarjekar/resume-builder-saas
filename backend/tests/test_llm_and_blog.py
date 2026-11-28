@@ -310,3 +310,35 @@ def test_cron_seed_keywords_endpoint(client, db_session):
 def test_cron_llm_health_no_providers(client):
     r = client.post("/api/cron/llm-health", headers=CRON)
     assert r.status_code == 200 and r.json()["providers"] == {}
+
+
+def test_blog_get_not_rate_limited_but_other_public_is():
+    """Frontend fetches blog posts server-side from one IP; 429s became cached 404s."""
+    import asyncio
+    from types import SimpleNamespace
+    from app.middleware.rate_limit import RateLimitMiddleware
+
+    class AlwaysLimited:
+        async def check_rate_limit(self, *a):
+            return False, 0
+
+    settings = SimpleNamespace(RATE_LIMIT_ENABLED=True, PUBLIC_RATE_LIMIT_PER_MINUTE=1)
+    mw = RateLimitMiddleware(app=None, redis_service=AlwaysLimited(), settings=settings)
+
+    def req(method, path):
+        return SimpleNamespace(
+            method=method, url=SimpleNamespace(path=path),
+            headers={"X-Forwarded-For": "203.0.113.7"}, client=SimpleNamespace(host="1.2.3.4"),
+        )
+
+    async def ok(_):
+        return SimpleNamespace(status_code=200, headers={})
+
+    async def status(method, path):
+        return (await mw.dispatch(req(method, path), ok)).status_code
+
+    assert asyncio.run(status("GET", "/api/blog")) == 200
+    assert asyncio.run(status("GET", "/api/blog/some-post")) == 200
+    assert asyncio.run(status("GET", "/api/blogger")) == 429      # prefix must be exact
+    assert asyncio.run(status("POST", "/api/blog")) == 429         # writes still limited
+    assert asyncio.run(status("GET", "/api/payment/pricing")) == 429

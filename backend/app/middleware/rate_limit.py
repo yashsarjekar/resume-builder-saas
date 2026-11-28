@@ -50,6 +50,15 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if request.url.path in ["/health", "/docs", "/openapi.json", "/redoc"]:
             return await call_next(request)
 
+        # Public read-only blog content is fetched server-side by the Next.js
+        # frontend from a single IP (builds + ISR + Googlebot crawls). The
+        # 30/min public limit made most of those fetches 429, which the
+        # frontend rendered — and cached — as 404 pages, de-indexing the blog.
+        if request.method == "GET" and (
+            request.url.path == "/api/blog" or request.url.path.startswith("/api/blog/")
+        ):
+            return await call_next(request)
+
         # Skip if rate limiting is disabled
         if not self.settings.RATE_LIMIT_ENABLED:
             return await call_next(request)
