@@ -337,7 +337,9 @@ def test_cron_requires_secret(client):
     assert client.post("/api/cron/llm-health", headers={"X-Cron-Secret": "bad"}).status_code == 403
 
 
-def test_cron_generate_blogs_endpoint(client, db_session, no_pings):
+def test_cron_generate_blogs_endpoint(client, db_session, no_pings, monkeypatch):
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "BLOG_PUBLISH_WEEKDAYS", "mon,tue,wed,thu,fri,sat,sun")
     with patch.object(bg.llm_client, "complete", side_effect=_fake_llm(keyword_json=None)), \
          patch("app.routes.cron.indexnow_service.submit_pending_posts", return_value={"errors": []}), \
          patch("app.routes.cron.google_indexing_service.submit_pending_posts", return_value={"errors": []}):
@@ -422,3 +424,25 @@ def test_pass_prices_consistent_between_backend_and_frontend():
         assert {k: v // 100 for k, v in DodoService.PRICING_USD[plan].items()} == usd, plan
         for m in (3, 6, 12):  # longer passes must be cheaper per month
             assert inr[m] / m < inr[1] and usd[m] / m < usd[1], (plan, m)
+
+
+def test_unlisted_post_served_but_hidden_from_lists(client, db_session):
+    for slug, st in (("visible-post", "published"), ("dupe-post", "unlisted"), ("draft-post", "draft")):
+        db_session.add(BlogPost(slug=slug, title=slug, content="<p>c</p>", category="resume-tips", tags=[],
+                                author="t", read_time=3, status=st, published_at=datetime.utcnow()))
+    db_session.commit()
+    assert client.get("/api/blog/dupe-post").json()["status"] == "unlisted"   # still readable
+    assert client.get("/api/blog/draft-post").status_code == 404
+    slugs = {s["slug"] for s in client.get("/api/blog/sitemap-data").json()}
+    assert slugs == {"visible-post"}
+    assert {p["slug"] for p in client.get("/api/blog").json()["posts"]} == {"visible-post"}
+
+
+def test_generate_blogs_skips_non_publish_days(client, monkeypatch):
+    from app.config import get_settings
+    import datetime as dt
+    today = dt.datetime.utcnow().strftime("%a").lower()
+    other = "sun" if today != "sun" else "mon"
+    monkeypatch.setattr(get_settings(), "BLOG_PUBLISH_WEEKDAYS", other)
+    r = client.post("/api/cron/generate-blogs", headers=CRON)
+    assert r.status_code == 200 and r.json()["status"] == "skipped"

@@ -77,6 +77,8 @@ export interface BlogPost {
   featured?:   boolean;
   metaDescription?: string;
   primaryKeyword?:  string;
+  /** true when status === 'unlisted': still readable, but noindex */
+  unlisted?:        boolean;
 }
 
 // ── Raw API response shapes ────────────────────────────────────────────────
@@ -122,6 +124,7 @@ function toPost(raw: ApiPost): BlogPost {
     featured:         raw.featured,
     metaDescription:  raw.meta_description ?? undefined,
     primaryKeyword:   raw.primary_keyword ?? undefined,
+    unlisted:         raw.status === 'unlisted',
   };
 }
 

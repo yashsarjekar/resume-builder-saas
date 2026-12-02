@@ -40,6 +40,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     alternates: {
       canonical: `https://resumebuilder.pulsestack.in/blog/${slug}`,
     },
+    // Unlisted = duplicate/thin post kept for visitors but removed from Google
+    ...(post.unlisted ? { robots: { index: false, follow: true } } : {}),
   };
 }
 

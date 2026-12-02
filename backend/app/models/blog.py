@@ -32,7 +32,7 @@ class BlogPost(Base):
     author          = Column(String(100), default="Resume Builder Team")
     read_time       = Column(Integer, default=5)           # minutes
     featured        = Column(Boolean, default=False)
-    status          = Column(String(20), default="published")  # published / draft
+    status          = Column(String(20), default="published")  # published / unlisted (noindex) / draft
 
     # SEO fields
     meta_description = Column(Text, nullable=True)

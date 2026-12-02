@@ -134,7 +134,10 @@ class Settings(BaseSettings):
     ADZUNA_APP_KEY: Optional[str] = None
 
     # Blog Automation
-    BLOG_POSTS_PER_RUN: int = 3            # how many posts the cron generates per run
+    BLOG_POSTS_PER_RUN: int = 1            # how many posts the cron generates per run
+    # Publish only on these UTC weekdays (cron still fires daily). Mass daily AI
+    # posts on a young domain triggered "Crawled - currently not indexed".
+    BLOG_PUBLISH_WEEKDAYS: str = "mon,thu"
     INDEXNOW_API_KEY: Optional[str] = None  # get from Bing Webmaster Tools
     SITE_URL: str = "https://resumebuilder.pulsestack.in"
 

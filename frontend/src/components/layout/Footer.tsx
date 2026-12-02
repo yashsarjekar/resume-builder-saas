@@ -91,6 +91,7 @@ export default function Footer() {
             <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-widest mb-4">Legal</h3>
             <ul className="space-y-2.5">
               {[
+                { href: '/about', label: 'About' },
                 { href: '/privacy', label: 'Privacy Policy' },
                 { href: '/terms', label: 'Terms of Service' },
                 { href: '/refund', label: 'Refund Policy' },

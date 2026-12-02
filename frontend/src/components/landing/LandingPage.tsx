@@ -311,31 +311,31 @@ export default function LandingPage() {
           <div className="grid md:grid-cols-3 gap-5">
             {[
               {
-                href: '/blog/how-to-write-ats-friendly-resume',
+                href: '/blog/how-to-write-an-ats-friendly-resume-2025',
                 cat: 'Resume Tips', catColor: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20',
                 thumb: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #4338ca 100%)',
                 thumbIcon: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z',
                 thumbColor: '#818cf8',
-                title: 'How to Write an ATS-Friendly Resume in 2025', time: '5 min read',
-                desc: 'The exact formula that gets resumes past robots and in front of hiring managers.',
+                title: 'How to Write an ATS-Friendly Resume', time: '12 min read',
+                desc: 'Formatting, keywords and structure that resume-screening software can read cleanly.',
               },
               {
-                href: '/blog/top-10-resume-mistakes-freshers',
+                href: '/blog/ats-resume-format-for-freshers',
                 cat: 'For Freshers', catColor: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
                 thumb: 'linear-gradient(135deg, #1c1917 0%, #292524 50%, #78350f 100%)',
                 thumbIcon: 'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z',
                 thumbColor: '#fbbf24',
-                title: 'Top 10 Resume Mistakes Fresh Graduates Make', time: '7 min read',
-                desc: 'Avoid these silent killers that keep smart graduates from getting interview calls.',
+                title: 'ATS Resume Format for Freshers', time: '15 min read',
+                desc: 'A complete, section-by-section format for your first resume, with examples.',
               },
               {
-                href: '/blog/coding-interview-tips-for-beginners',
+                href: '/blog/how-to-answer-tell-me-about-yourself-software-engineer',
                 cat: 'Interview Prep', catColor: 'text-purple-400 bg-purple-500/10 border-purple-500/20',
                 thumb: 'linear-gradient(135deg, #042f2e 0%, #134e4a 50%, #0f766e 100%)',
                 thumbIcon: 'M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4',
                 thumbColor: '#2dd4bf',
-                title: 'Coding Interview Tips That Top 1% Follow', time: '8 min read',
-                desc: 'The mental models and preparation system used by engineers who crack FAANG interviews.',
+                title: 'How to Answer "Tell Me About Yourself"', time: '11 min read',
+                desc: 'A simple structure for the first interview question, with example answers.',
               },
             ].map((post, i) => (
               <Link

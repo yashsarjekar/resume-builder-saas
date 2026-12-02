@@ -121,7 +121,9 @@ def get_blog(slug: str, db: Session = Depends(get_db)):
     """
     post = (
         db.query(BlogPost)
-        .filter(BlogPost.slug == slug, BlogPost.status == "published")
+        # "unlisted" posts stay reachable (frontend marks them noindex) but are
+        # excluded from lists, sitemap, archive and related links.
+        .filter(BlogPost.slug == slug, BlogPost.status.in_(("published", "unlisted")))
         .first()
     )
     if not post:

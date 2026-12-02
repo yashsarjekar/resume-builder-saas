@@ -144,6 +144,19 @@ def run_generate_blogs(
 
     errors: list[str] = []
 
+    # ── 0. Cadence gate: publish only on configured weekdays ──────────────
+    from datetime import datetime as _dt
+    publish_days = {d.strip().lower()[:3] for d in settings.BLOG_PUBLISH_WEEKDAYS.split(",") if d.strip()}
+    today = _dt.utcnow().strftime("%a").lower()
+    if publish_days and today not in publish_days:
+        logger.info(f"generate-blogs: {today} is not a publish day ({sorted(publish_days)}) — skipping")
+        return {
+            "status": "skipped",
+            "reason": f"not a publish day (publishes on {', '.join(sorted(publish_days))})",
+            "blogs_published": 0,
+            "errors": [],
+        }
+
     # ── 1. Generate blog posts ─────────────────────────────────────────────
     try:
         report = blog_generator.run_daily_generation(

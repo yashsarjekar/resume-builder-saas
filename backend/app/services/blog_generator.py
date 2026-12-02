@@ -352,7 +352,7 @@ class LowQualityPostError(ValueError):
     """Generated post too short / malformed — keyword stays pending for retry."""
 
 
-MIN_WORDS = 900
+MIN_WORDS = 1200
 
 # Background job: wait out free-tier per-minute limits instead of falling
 # back to the paid provider (Groq free tier: ~8k tokens/minute).
